@@ -31,20 +31,23 @@ func renderLayout(m Model) string {
 	leftWidth := max(2, panelWidth/2)
 	rightWidth := panelWidth - leftWidth
 
-	branch := ansi.NewStyle().ForegroundColor(lipgloss.Color("#87929A")).String() +
-		"( " + m.revision + ")" + ansi.NewStyle().DefaultForegroundColor().String()
+	resetForeground := ansi.NewStyle().DefaultForegroundColor().String()
+	colored := func(text, color string) string {
+		return ansi.NewStyle().ForegroundColor(lipgloss.Color(color)).String() + text + resetForeground
+	}
+	branch := colored("( "+m.revision+")", "#87929A")
 	header := m.repository + " " + branch
-	if m.ahead > 0 {
-		header += fmt.Sprintf(" ↑ %d", m.ahead)
-	}
-	if m.behind > 0 {
-		header += fmt.Sprintf(" ↓ %d", m.behind)
-	}
-	center := ""
 	if m.upstreamLoading {
-		center = spinnerFrames[m.spinnerFrame]
+		header += " " + colored(spinnerFrames[m.spinnerFrame], "#56B6C2")
+	} else {
+		if m.ahead > 0 {
+			header += " " + colored(fmt.Sprintf("↑%d", m.ahead), "#98C379")
+		}
+		if m.behind > 0 {
+			header += " " + colored(fmt.Sprintf("↓%d", m.behind), "#E06C75")
+		}
 	}
-	top := renderCenteredBar(width, header, "? help", center)
+	top := renderBar(width, header, "? help")
 	status := ""
 	switch {
 	case m.loadErr != nil:
@@ -82,10 +85,6 @@ func renderLayout(m Model) string {
 }
 
 func renderBar(width int, left, right string) string {
-	return renderCenteredBar(width, left, right, "")
-}
-
-func renderCenteredBar(width int, left, right, center string) string {
 	contentWidth := max(0, width-2)
 	clip := lipgloss.NewStyle()
 	right = clip.MaxWidth(contentWidth).Render(right)
@@ -97,13 +96,6 @@ func renderCenteredBar(width int, left, right, center string) string {
 		left = ""
 	} else {
 		left = clip.MaxWidth(leftWidth).Render(left)
-	}
-	if center != "" && contentWidth > 0 {
-		// Reserve the screen's middle cell, not the middle of the free space.
-		middle := (contentWidth - 1) / 2
-		left = ansi.Truncate(left, max(0, middle-1), "")
-		right = ansi.Truncate(right, max(0, contentWidth-middle-2), "")
-		left += strings.Repeat(" ", max(0, middle-lipgloss.Width(left))) + center
 	}
 	gap := strings.Repeat(" ", max(0, contentWidth-lipgloss.Width(left)-lipgloss.Width(right)))
 	return lipgloss.NewStyle().
