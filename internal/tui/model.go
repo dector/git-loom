@@ -34,6 +34,7 @@ type Model struct {
 	operationErrorGeneration         uint64
 	focus, contentOrigin             panelFocus
 	helpOpen                         bool
+	focusMode                        bool
 	detailOffset                     int
 	softWrap                         bool
 	loading, done                    bool
@@ -264,7 +265,7 @@ func (m Model) loadDiff() tea.Cmd {
 func (m *Model) clampFilesViewport() {
 	rows := fileTreeRows(m.files, m.collapsed)
 	m.fileSelected = max(0, min(m.fileSelected, len(rows)-1))
-	_, height := leftPanelHeights(max(0, m.height-2), m.leftPanelFocus())
+	_, height := m.leftPanelHeights()
 	visible := max(1, height-2)
 	m.fileOffset = max(0, min(m.fileOffset, len(rows)-visible))
 	if m.fileSelected < m.fileOffset {
@@ -276,7 +277,7 @@ func (m *Model) clampFilesViewport() {
 }
 
 func (m Model) visibleEntries() int {
-	logHeight, _ := leftPanelHeights(max(0, m.height-2), m.leftPanelFocus())
+	logHeight, _ := m.leftPanelHeights()
 	return max(1, logHeight-2)
 }
 

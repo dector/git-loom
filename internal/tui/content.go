@@ -99,6 +99,9 @@ func (m Model) detailLines(width int) []detailLine {
 func (m *Model) clampDetailsViewport() {
 	panelWidth := m.width - 1
 	width := max(0, panelWidth-max(2, panelWidth/2)-2)
+	if m.focusMode {
+		width = max(0, m.width-2)
+	}
 	visible := max(1, m.height-4)
 	if m.operationsOpen {
 		m.operationsOffset = max(0, min(m.operationsOffset, len(m.operationsLines(width))-visible))
@@ -136,7 +139,7 @@ func helpPanel(width, height int, focus panelFocus) string {
 	case focusDetails:
 		name = "Content"
 	}
-	lines := []string{"Help — " + name, "", "Global", "q, Ctrl+C: quit", "r: refresh local info and fetch all remotes", ",gP: git push", ",gp: git pull", ",L: logs (latest 100)", "Esc: cancel prefix", "?: toggle help", "Shift+W: toggle preview soft-wrap", "", name}
+	lines := []string{"Help — " + name, "", "Global", "q, Ctrl+C: quit", "r: refresh local info and fetch all remotes", ",gP: git push", ",gp: git pull", ",L: logs (latest 100)", ",zf: toggle Focus mode", "Esc: cancel prefix", "?: toggle help", "Shift+W: toggle preview soft-wrap", "", name}
 	lines = append(lines, panelHelp(focus)...)
 	lines = append(lines, "", "?, Esc: close help")
 	var rows []string

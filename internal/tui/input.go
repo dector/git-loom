@@ -11,6 +11,10 @@ func (m *Model) handleKey(key string) (refreshFiles, quit bool) {
 		switch {
 		case prefix == "," && key == "g":
 			m.prefix = ",g"
+		case prefix == "," && key == "z":
+			m.prefix = ",z"
+		case prefix == ",z" && key == "f":
+			m.focusMode = !m.focusMode
 		case prefix == "," && (key == "L" || key == "shift+l" || key == "shift+L"):
 			m.operationsOpen = true
 			m.operationsOffset = 0

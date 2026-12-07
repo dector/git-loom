@@ -69,7 +69,7 @@ func renderLayout(m Model) string {
 	case len(m.entries) > 0:
 		status = fmt.Sprintf("%d/%d", m.selected+1, len(m.entries))
 	}
-	help := "? help · ,g git · ,L logs · j/k move · J/K ±5 · gg first"
+	help := "? help · ,zf Focus · ,g git · ,L logs · j/k move · J/K ±5 · gg first"
 	switch m.focus {
 	case focusLog:
 		help += " · Tab content · Enter files"
@@ -90,15 +90,17 @@ func renderLayout(m Model) string {
 	}
 	switch m.prefix {
 	case ",":
-		help, status = "g - git · L - logs · Esc cancel", ""
+		help, status = "g - git · z - Focus · L - logs · Esc cancel", ""
 	case ",g":
 		help, status = "P - push  p - pull", ""
+	case ",z":
+		help, status = "f - toggle Focus mode · Esc cancel", ""
 	}
 	if m.operationError != "" {
 		help, status = colored(ansi.Truncate(m.operationError, max(0, width-2), "…"), "#E06C75"), ""
 	}
 	bottom := renderBar(width, help, status)
-	logHeight, filesHeight := leftPanelHeights(bodyHeight, m.leftPanelFocus())
+	logHeight, filesHeight := m.leftPanelHeights()
 	left := lipgloss.JoinVertical(lipgloss.Left,
 		commitPanel(leftWidth, logHeight, m), filesPanel(leftWidth, filesHeight, m))
 	rightModel := m
@@ -112,6 +114,20 @@ func renderLayout(m Model) string {
 	}
 	gap := lipgloss.NewStyle().Background(background).Width(1).Height(bodyHeight).Render("")
 	body := lipgloss.JoinHorizontal(lipgloss.Top, left, gap, right)
+	if m.focusMode {
+		switch {
+		case m.helpOpen:
+			body = helpPanel(width, bodyHeight, m.focus)
+		case m.operationsOpen:
+			body = detailPanel(width, bodyHeight, rightModel)
+		case m.focus == focusLog:
+			body = commitPanel(width, bodyHeight, m)
+		case m.focus == focusFiles:
+			body = filesPanel(width, bodyHeight, m)
+		default:
+			body = detailPanel(width, bodyHeight, m)
+		}
+	}
 	content := lipgloss.JoinVertical(lipgloss.Left, top, body, bottom)
 
 	return canvas.Render(content)
@@ -144,6 +160,14 @@ func (m Model) leftPanelFocus() panelFocus {
 		return m.contentOrigin
 	}
 	return m.focus
+}
+
+func (m Model) leftPanelHeights() (int, int) {
+	height := max(0, m.height-2)
+	if m.focusMode {
+		return height, height
+	}
+	return leftPanelHeights(height, m.leftPanelFocus())
 }
 
 func leftPanelHeights(height int, focus panelFocus) (int, int) {
