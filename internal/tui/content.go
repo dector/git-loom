@@ -7,8 +7,14 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+type detailLine struct {
+	text         string
+	color        string
+	continuation bool
+}
+
 // Keep scrolling bounds and rendering based on the same wrapped content.
-func (m Model) detailLines(width int) []string {
+func (m Model) detailLines(width int) []detailLine {
 	if width <= 0 || len(m.entries) == 0 {
 		return nil
 	}
@@ -27,10 +33,34 @@ func (m Model) detailLines(width int) []string {
 		}
 		text = cleanText(m.diffPath) + "\n\n" + text
 	}
-	if m.softWrap {
-		text = ansi.Wrap(text, width, "")
+	var lines []detailLine
+	for _, original := range strings.Split(text, "\n") {
+		color := "#B0B0B0"
+		if m.diffPath != "" {
+			switch {
+			case strings.HasPrefix(original, "+"):
+				color = "#8FD49B"
+			case strings.HasPrefix(original, "-"):
+				color = "#F08080"
+			case strings.HasPrefix(original, "@@"):
+				color = "#38BDF8"
+			}
+		}
+		wrapped := original
+		if m.softWrap {
+			wrapped = ansi.Hardwrap(ansi.Wrap(original, width, ""), width, true)
+			if first, _, continued := strings.Cut(wrapped, "\n"); continued && width > 2 {
+				// The original row uses the full width; only continuations
+				// reserve two cells for the marker and its trailing space.
+				rest := strings.TrimLeft(original[len(first):], " ")
+				wrapped = first + "\n" + ansi.Hardwrap(ansi.Wrap(rest, width-2, ""), width-2, true)
+			}
+		}
+		for i, part := range strings.Split(wrapped, "\n") {
+			lines = append(lines, detailLine{text: part, color: color, continuation: i > 0})
+		}
 	}
-	return strings.Split(text, "\n")
+	return lines
 }
 
 func (m *Model) clampDetailsViewport() {

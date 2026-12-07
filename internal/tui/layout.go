@@ -224,21 +224,16 @@ func detailPanel(width, height int, m Model) string {
 	if innerWidth > 0 && innerHeight > 0 {
 		start := min(m.detailOffset, len(lines))
 		for _, line := range lines[start:min(len(lines), start+innerHeight)] {
-			color := "#B0B0B0"
-			if m.diffPath != "" {
-				switch {
-				case strings.HasPrefix(line, "+"):
-					color = "#8FD49B"
-				case strings.HasPrefix(line, "-"):
-					color = "#F08080"
-				case strings.HasPrefix(line, "@@"):
-					color = "#38BDF8"
-				}
+			text := line.text
+			if m.softWrap && line.continuation && innerWidth > 2 {
+				muted := ansi.NewStyle().ForegroundColor(lipgloss.Color("#87929A"))
+				restore := ansi.NewStyle().ForegroundColor(lipgloss.Color(line.color))
+				text = muted.String() + "↪ " + restore.String() + text
 			}
 			rows = append(rows, lipgloss.NewStyle().
-				Background(background).Foreground(lipgloss.Color(color)).
+				Background(background).Foreground(lipgloss.Color(line.color)).
 				Width(innerWidth).MaxWidth(innerWidth).Height(1).MaxHeight(1).
-				Render(ansi.Truncate(line, innerWidth, "…")))
+				Render(ansi.Truncate(text, innerWidth, "…")))
 		}
 	}
 	panel := lipgloss.NewStyle().
