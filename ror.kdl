@@ -4,3 +4,7 @@ task dev {
     description "Run Gitloom"
     cmd "go run ./cmd/gitloom"
 }
+
+task build {
+  cmd "go build -o ~/.local/bin/gl ./cmd/gitloom"
+}
