@@ -57,7 +57,7 @@ func renderLayout(m Model) string {
 	case len(m.entries) > 0:
 		status = fmt.Sprintf("%d/%d", m.selected+1, len(m.entries))
 	}
-	help := "? help · j/k move · J/K ±5 · gg first"
+	help := "? help · ,g git · j/k move · J/K ±5 · gg first"
 	switch m.focus {
 	case focusLog:
 		help += " · Tab content · Enter files"
@@ -68,6 +68,15 @@ func renderLayout(m Model) string {
 	}
 	if m.helpOpen {
 		help = "? / Esc close help · q quit"
+	}
+	if m.gitStatus != "" {
+		status = m.gitStatus
+	}
+	switch m.prefix {
+	case ",":
+		help, status = "g - git · Esc cancel", ""
+	case ",g":
+		help, status = "P - push  p - pull", ""
 	}
 	bottom := renderBar(width, help, status)
 	logHeight, filesHeight := leftPanelHeights(bodyHeight, m.leftPanelFocus())

@@ -106,7 +106,7 @@ func helpPanel(width, height int, focus panelFocus) string {
 	case focusDetails:
 		name = "Content"
 	}
-	lines := []string{"Help — " + name, "", "Global", "q, Ctrl+C: quit", "r: refresh local info and fetch all remotes", "?: toggle help", "Shift+W: toggle preview soft-wrap", "", name}
+	lines := []string{"Help — " + name, "", "Global", "q, Ctrl+C: quit", "r: refresh local info and fetch all remotes", ",gP: git push", ",gp: git pull", "Esc: cancel prefix", "?: toggle help", "Shift+W: toggle preview soft-wrap", "", name}
 	lines = append(lines, panelHelp(focus)...)
 	lines = append(lines, "", "?, Esc: close help")
 	var rows []string

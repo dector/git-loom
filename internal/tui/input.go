@@ -2,6 +2,27 @@ package tui
 
 // Global shortcuts are resolved before modal and panel-local input.
 func (m *Model) handleKey(key string) (refreshFiles, quit bool) {
+	if key == "ctrl+c" {
+		return false, true
+	}
+	if m.prefix != "" {
+		prefix := m.prefix
+		m.prefix = ""
+		switch {
+		case prefix == "," && key == "g":
+			m.prefix = ",g"
+		case prefix == ",g" && (key == "P" || key == "shift+p" || key == "shift+P"):
+			m.gitRequested = "push"
+		case prefix == ",g" && key == "p":
+			m.gitRequested = "pull"
+		}
+		return false, false
+	}
+	if key == "," && !m.helpOpen {
+		m.prefix = ","
+		m.pendingG = [3]bool{}
+		return false, false
+	}
 	switch key {
 	case "q", "ctrl+c":
 		return false, true

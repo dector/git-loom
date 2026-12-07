@@ -23,6 +23,9 @@ type Model struct {
 	entries                          []logEntry
 	selected, offset                 int
 	pendingG                         [3]bool
+	prefix                           string
+	gitRequested, gitStatus          string
+	gitRunning                       bool
 	focus, contentOrigin             panelFocus
 	helpOpen                         bool
 	detailOffset                     int
@@ -89,6 +92,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.spinnerFrame = (m.spinnerFrame + 1) % len(spinnerFrames)
 			commands = append(commands, spinnerTick(m.spinnerGeneration))
 		}
+	case gitOperationMsg:
+		m.gitRunning = false
+		m.gitStatus = "git " + msg.action + " complete"
+		if msg.err != nil {
+			m.gitStatus = "git " + msg.action + ": " + cleanText(msg.err.Error())
+			if msg.output != "" {
+				m.gitStatus += " · " + cleanText(msg.output)
+			}
+		}
+		// Failed pulls can still change the working tree (for example, conflicts).
+		commands = append(commands, m.refreshRepository())
+		if !m.upstreamLoading {
+			m.upstreamLoading = true
+			m.spinnerFrame = 0
+			commands = append(commands, m.checkUpstream(), spinnerTick(m.spinnerGeneration))
+		}
 	case upstreamMsg:
 		m.upstreamLoading = false
 		m.spinnerGeneration++
@@ -137,8 +156,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loading, m.done, m.loadErr = false, msg.done, msg.err
 	case tea.KeyPressMsg:
 		var quit bool
+		inPrefix := m.prefix != ""
 		refreshFiles, quit = m.handleKey(msg.String())
-		if msg.String() == "r" {
+		if m.gitRequested != "" {
+			if !m.gitRunning {
+				m.gitRunning = true
+				m.gitStatus = "git " + m.gitRequested + " running…"
+				commands = append(commands, m.runGitOperation(m.gitRequested))
+			}
+			m.gitRequested = ""
+		}
+		if msg.String() == "r" && !inPrefix {
 			commands = append(commands, m.refreshRepository())
 			if !m.upstreamLoading {
 				m.upstreamLoading = true
