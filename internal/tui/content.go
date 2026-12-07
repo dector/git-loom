@@ -80,9 +80,10 @@ func (m Model) detailLines(width int) []detailLine {
 		case len(m.files) == 0:
 			lines = append(lines, detailLine{text: "No changes", color: "#87929A"})
 		default:
+			columns := statsColumns(m.files)
 			for _, file := range m.files {
 				text := field(file.status, fileStatusColor(file.status), false) + " " + field(cleanText(file.path), "#B0B0B0", false)
-				lines = append(lines, detailLine{text: withFileStats(text, file.stats, width, false), color: "#B0B0B0"})
+				lines = append(lines, detailLine{text: withFileStats(text, file.stats, columns, width, false), color: "#B0B0B0"})
 			}
 		}
 	}

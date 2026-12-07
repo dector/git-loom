@@ -100,7 +100,23 @@ func fileStatusColor(status string) string {
 	}
 }
 
-func withFileStats(text string, stats fileStats, width int, bold bool) string {
+type fileStatsColumns struct {
+	added, removed int
+}
+
+func statsColumns(files []fileChange) fileStatsColumns {
+	columns := fileStatsColumns{added: 2, removed: 2}
+	for _, file := range files {
+		if file.stats.binary || file.stats.unavailable {
+			continue
+		}
+		columns.added = max(columns.added, len(fmt.Sprintf("+%d", file.stats.added)))
+		columns.removed = max(columns.removed, len(fmt.Sprintf("-%d", file.stats.removed)))
+	}
+	return columns
+}
+
+func withFileStats(text string, stats fileStats, columns fileStatsColumns, width int, bold bool) string {
 	var counts string
 	switch {
 	case stats.unavailable:
@@ -108,8 +124,8 @@ func withFileStats(text string, stats fileStats, width int, bold bool) string {
 	case stats.binary:
 		counts = field("binary", "#87929A", bold)
 	default:
-		counts = field(fmt.Sprintf("+%d", stats.added), "#8FD49B", bold) + " " +
-			field(fmt.Sprintf("-%d", stats.removed), "#F08080", bold)
+		counts = field(fmt.Sprintf("%*s", columns.added, fmt.Sprintf("+%d", stats.added)), "#8FD49B", bold) + " " +
+			field(fmt.Sprintf("%*s", columns.removed, fmt.Sprintf("-%d", stats.removed)), "#F08080", bold)
 	}
 	countWidth := ansi.StringWidth(counts)
 	// Keep the file identifiable when the panel cannot fit both columns.
@@ -126,6 +142,7 @@ func filesPanel(width, height int, m Model) string {
 	}
 	innerWidth, innerHeight := max(0, width-2), max(0, height-2)
 	rows := fileTreeRows(m.files, m.collapsed)
+	columns := statsColumns(m.files)
 	rendered := make([]string, 0, innerHeight)
 	line := func(text string, selected bool) string {
 		style := lipgloss.NewStyle().Background(background).Foreground(lipgloss.Color("#B0B0B0"))
@@ -159,7 +176,7 @@ func filesPanel(width, height int, m Model) string {
 				text += field(marker+cleanText(row.name)+"/", "#38BDF8", selected)
 			} else {
 				text += field(row.status, fileStatusColor(row.status), selected) + " " + field(cleanText(row.name), "#B0B0B0", selected)
-				text = withFileStats(text, row.stats, innerWidth, selected)
+				text = withFileStats(text, row.stats, columns, innerWidth, selected)
 			}
 			if row.collapsed {
 				count := fmt.Sprintf("(%d)", row.hidden)
