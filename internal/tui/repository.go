@@ -1,44 +1,319 @@
 package tui
 
 import (
+	"container/heap"
+	"errors"
 	"fmt"
-	"os/exec"
+	"io"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unicode"
+
+	git "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
 )
 
-func readRepository() (string, string, error) {
-	root, err := gitOutput("rev-parse", "--show-toplevel")
-	if err != nil {
-		return "", "", fmt.Errorf("find Git repository: %w", err)
-	}
+const batchSize = 200
 
-	revision, err := gitOutput("symbolic-ref", "--quiet", "--short", "HEAD")
-	if err != nil {
-		// A detached HEAD has no symbolic reference. Read the full hash so
-		// the displayed abbreviation is exactly six characters.
-		revision, err = gitOutput("rev-parse", "--verify", "HEAD")
-		if err != nil {
-			return "", "", fmt.Errorf("read Git HEAD: %w", err)
-		}
-		if len(revision) < 6 {
-			return "", "", fmt.Errorf("invalid Git HEAD: %q", revision)
-		}
-		revision = revision[:6]
-	}
-
-	return filepath.Base(root), revision, nil
+type repository struct {
+	name, revision string
+	history        *history
 }
 
-func gitOutput(args ...string) (string, error) {
-	output, err := exec.Command("git", args...).Output()
+func readRepository() (repository, error) {
+	r, err := git.PlainOpenWithOptions(".", &git.PlainOpenOptions{
+		DetectDotGit: true, EnableDotGitCommonDir: true,
+	})
 	if err != nil {
-		if exit, ok := err.(*exec.ExitError); ok {
-			if message := strings.TrimSpace(string(exit.Stderr)); message != "" {
-				return "", fmt.Errorf("%s: %w", message, err)
+		return repository{}, fmt.Errorf("find Git repository: %w", err)
+	}
+	worktree, err := r.Worktree()
+	if err != nil {
+		return repository{}, fmt.Errorf("read Git worktree: %w", err)
+	}
+	head, err := r.Reference(plumbing.HEAD, false)
+	if err != nil {
+		return repository{}, fmt.Errorf("read Git HEAD: %w", err)
+	}
+	revision := head.Hash().String()[:6]
+	if head.Type() == plumbing.SymbolicReference {
+		revision = head.Target().Short()
+	}
+	return repository{
+		name: filepath.Base(worktree.Filesystem.Root()), revision: revision,
+		history: &history{repo: r},
+	}, nil
+}
+
+type logEntry struct {
+	hash, refs, subject string
+	when                time.Time
+	graph, links        string
+	isHead              bool
+}
+
+type batchMsg struct {
+	entries []logEntry
+	done    bool
+	err     error
+}
+
+// The command owns the walker. Batches are serialized; cancellation never
+// waits for object reads. No mutable walker state is read by the UI.
+type history struct {
+	mu          sync.Mutex
+	repo        *git.Repository
+	initialized bool
+	closed      atomic.Bool
+	queue       commitQueue
+	seen        map[plumbing.Hash]bool
+	shallow     map[plumbing.Hash]bool
+	refs        map[plumbing.Hash][]string
+	lanes       []plumbing.Hash
+	head        plumbing.Hash
+}
+
+func (h *history) close() {
+	h.closed.Store(true)
+}
+
+func (h *history) init() error {
+	h.seen = make(map[plumbing.Hash]bool)
+	h.refs = make(map[plumbing.Hash][]string)
+	h.shallow = make(map[plumbing.Hash]bool)
+	boundaries, err := h.repo.Storer.Shallow()
+	if err != nil {
+		return err
+	}
+	for _, hash := range boundaries {
+		h.shallow[hash] = true
+	}
+	tips := make(map[plumbing.Hash]bool)
+	branches, err := h.repo.Branches()
+	if err != nil {
+		return err
+	}
+	defer branches.Close()
+	if err := branches.ForEach(func(ref *plumbing.Reference) error {
+		tips[ref.Hash()] = true
+		h.refs[ref.Hash()] = append(h.refs[ref.Hash()], cleanText(ref.Name().Short()))
+		return nil
+	}); err != nil {
+		return err
+	}
+	head, err := h.repo.Head()
+	if err == nil {
+		h.head = head.Hash()
+		tips[head.Hash()] = true
+		label := "HEAD"
+		if head.Name().IsBranch() {
+			branch := cleanText(head.Name().Short())
+			label += " → " + branch
+			for i, ref := range h.refs[head.Hash()] {
+				if ref == branch {
+					h.refs[head.Hash()] = append(h.refs[head.Hash()][:i], h.refs[head.Hash()][i+1:]...)
+					break
+				}
 			}
 		}
-		return "", err
+		h.refs[head.Hash()] = append(h.refs[head.Hash()], label)
+	} else if !errors.Is(err, plumbing.ErrReferenceNotFound) {
+		return err
 	}
-	return strings.TrimSpace(string(output)), nil
+	for hash := range tips {
+		commit, err := h.repo.CommitObject(hash)
+		if err != nil {
+			return err
+		}
+		heap.Push(&h.queue, commit)
+		sort.Strings(h.refs[hash])
+	}
+	h.initialized = true
+	return nil
+}
+
+func (h *history) next() (*object.Commit, error) {
+	for len(h.queue) > 0 {
+		commit := heap.Pop(&h.queue).(*object.Commit)
+		if h.seen[commit.Hash] {
+			continue
+		}
+		// A shallow boundary is a visible root: its parents are intentionally
+		// absent from the object store and must not extend graph lanes.
+		if h.shallow[commit.Hash] {
+			commit.ParentHashes = nil
+		}
+		// Load only the immediate parents, never the entire history up front.
+		for _, hash := range commit.ParentHashes {
+			if h.seen[hash] {
+				continue
+			}
+			parent, err := h.repo.CommitObject(hash)
+			if err != nil {
+				return nil, err
+			}
+			heap.Push(&h.queue, parent)
+		}
+		h.seen[commit.Hash] = true
+		return commit, nil
+	}
+	return nil, io.EOF
+}
+
+func (h *history) batch() batchMsg {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	defer func() {
+		if h.closed.Load() {
+			h.queue = nil
+		}
+	}()
+	result := batchMsg{}
+	if h.closed.Load() {
+		result.done = true
+		return result
+	}
+	if !h.initialized {
+		if err := h.init(); err != nil {
+			h.closed.Store(true)
+			return batchMsg{done: true, err: err}
+		}
+	}
+	for range batchSize {
+		if h.closed.Load() {
+			result.done = true
+			break
+		}
+		commit, err := h.next()
+		if err != nil {
+			result.done = true
+			if !errors.Is(err, io.EOF) {
+				result.err = err
+			}
+			h.closed.Store(true)
+			h.queue = nil
+			break
+		}
+		graph, links := h.graph(commit)
+		subject, _, _ := strings.Cut(commit.Message, "\n")
+		result.entries = append(result.entries, logEntry{
+			hash: commit.Hash.String()[:6], refs: strings.Join(h.refs[commit.Hash], ", "),
+			subject: cleanText(subject), when: commit.Committer.When,
+			graph: graph, links: links, isHead: commit.Hash == h.head,
+		})
+	}
+	return result
+}
+
+// A node occupies a lane; the following row connects each lane to its next
+// node. '+' and '-' expose forks/joins rather than inventing a linear history.
+// Clock-skewed parents already printed above are explicitly labelled.
+func (h *history) graph(commit *object.Commit) (string, string) {
+	lane := hashIndex(h.lanes, commit.Hash)
+	if lane < 0 {
+		lane = len(h.lanes)
+		h.lanes = append(h.lanes, commit.Hash)
+	}
+	old := h.lanes
+	nodes := make([]byte, len(old)*2-1)
+	for i := range nodes {
+		nodes[i] = ' '
+	}
+	for i := range old {
+		nodes[i*2] = '|'
+	}
+	nodes[lane*2] = '*'
+	next := append([]plumbing.Hash(nil), old[:lane]...)
+	var above []string
+	for _, parent := range commit.ParentHashes {
+		if h.seen[parent] {
+			above = append(above, parent.String()[:6])
+		} else if hashIndex(next, parent) < 0 && hashIndex(old[lane+1:], parent) < 0 {
+			next = append(next, parent)
+		}
+	}
+	next = append(next, old[lane+1:]...)
+	links := make([]byte, max(len(old), len(next))*2-1)
+	for i := range links {
+		links[i] = ' '
+	}
+	connect := func(from, to int) {
+		a, b := from*2, to*2
+		if a == b {
+			if links[a] == ' ' {
+				links[a] = '|'
+			} else if links[a] != '|' {
+				links[a] = '+'
+			}
+			return
+		}
+		for i := min(a, b); i <= max(a, b); i++ {
+			if i == a || i == b || links[i] == '|' || links[i] == '+' {
+				links[i] = '+'
+			} else {
+				links[i] = '-'
+			}
+		}
+	}
+	for i, hash := range old {
+		if i != lane {
+			connect(i, hashIndex(next, hash))
+		}
+	}
+	for _, parent := range commit.ParentHashes {
+		if to := hashIndex(next, parent); to >= 0 {
+			connect(lane, to)
+		}
+	}
+	h.lanes = next
+	linkText := strings.TrimRight(string(links), " ")
+	if len(above) > 0 {
+		linkText += " [parent above: " + strings.Join(above, ",") + "]"
+	}
+	return string(nodes), linkText
+}
+
+func hashIndex(hashes []plumbing.Hash, hash plumbing.Hash) int {
+	for i, candidate := range hashes {
+		if candidate == hash {
+			return i
+		}
+	}
+	return -1
+}
+
+// This is a lazy newest-frontier traversal, not a strict topological sort.
+// The hash tie-break keeps equal timestamps deterministic.
+type commitQueue []*object.Commit
+
+func (q commitQueue) Len() int { return len(q) }
+func (q commitQueue) Less(i, j int) bool {
+	if q[i].Committer.When.Equal(q[j].Committer.When) {
+		return q[i].Hash.String() < q[j].Hash.String()
+	}
+	return q[i].Committer.When.After(q[j].Committer.When)
+}
+func (q commitQueue) Swap(i, j int) { q[i], q[j] = q[j], q[i] }
+func (q *commitQueue) Push(v any)   { *q = append(*q, v.(*object.Commit)) }
+func (q *commitQueue) Pop() any {
+	last := len(*q) - 1
+	v := (*q)[last]
+	(*q)[last] = nil
+	*q = (*q)[:last]
+	return v
+}
+
+// Repository-controlled text must not introduce terminal escapes or extra rows.
+func cleanText(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, text)
 }

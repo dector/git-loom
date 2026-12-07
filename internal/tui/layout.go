@@ -1,10 +1,13 @@
 package tui
 
 import (
+	"fmt"
 	"image/color"
 	"strings"
+	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 var (
@@ -12,7 +15,8 @@ var (
 	outline    = lipgloss.Color("#3E484F")
 )
 
-func renderLayout(width, height int, repository, revision string) string {
+func renderLayout(m Model) string {
+	width, height := m.width, m.height
 	if width <= 0 || height <= 0 {
 		return ""
 	}
@@ -24,12 +28,21 @@ func renderLayout(width, height int, repository, revision string) string {
 
 	bodyHeight := height - 2
 	panelWidth := width - 1
-	leftWidth := max(2, panelWidth*5/12)
+	leftWidth := max(2, panelWidth/2)
 	rightWidth := panelWidth - leftWidth
 
-	top := renderBar(width, repository+" | "+revision, "? help")
-	bottom := renderBar(width, "j/k move", "")
-	left := emptyPanel(leftWidth, bodyHeight, outline)
+	top := renderBar(width, m.repository+" | "+m.revision, "? help")
+	status := ""
+	switch {
+	case m.loadErr != nil:
+		status = "log: " + cleanText(m.loadErr.Error())
+	case m.loading:
+		status = "loading…"
+	case len(m.entries) > 0:
+		status = fmt.Sprintf("%d/%d", m.selected+1, len(m.entries))
+	}
+	bottom := renderBar(width, "j/k move", status)
+	left := commitPanel(leftWidth, bodyHeight, m)
 	right := emptyPanel(rightWidth, bodyHeight, outline)
 	gap := lipgloss.NewStyle().Background(background).Width(1).Height(bodyHeight).Render("")
 	body := lipgloss.JoinHorizontal(lipgloss.Top, left, gap, right)
@@ -57,6 +70,96 @@ func renderBar(width int, left, right string) string {
 		Width(width).
 		Height(1).
 		Render(" " + left + gap + right + " ")
+}
+
+func commitPanel(width, height int, m Model) string {
+	innerWidth, innerHeight := max(0, width-2), max(0, height-2)
+	var rows []string
+	line := func(text string) string {
+		return lipgloss.NewStyle().Background(background).
+			Width(innerWidth).MaxWidth(innerWidth).Height(1).MaxHeight(1).Render(text)
+	}
+	if innerWidth > 0 && innerHeight > 0 {
+		if len(m.entries) == 0 {
+			message := "No commits"
+			if m.loading {
+				message = "Loading commits…"
+			} else if m.loadErr != nil {
+				message = "Unable to load commits"
+			}
+			rows = append(rows, line(lipgloss.NewStyle().Foreground(lipgloss.Color("#87929A")).Background(background).Render(message)))
+		}
+		now := time.Now()
+		for i := m.offset; i < len(m.entries) && len(rows) < innerHeight; i++ {
+			entry := m.entries[i]
+			span := func(text, color string) string {
+				style := ansi.NewStyle().ForegroundColor(lipgloss.Color(color))
+				if i == m.selected {
+					style = style.Bold()
+				}
+				// Reset only field attributes, not the row's background.
+				reset := ansi.NewStyle().Normal().DefaultForegroundColor()
+				return style.String() + text + reset.String()
+			}
+			node := "○"
+			if entry.isHead {
+				node = "●"
+			}
+			graph := strings.NewReplacer("*", node, "|", "│").Replace(entry.graph)
+			text := span(graph, "#38BDF8") + " " + span(entry.hash, "#FFC176")
+			if entry.refs != "" {
+				text += " " + span("("+entry.refs+")", "#8ED5FF")
+			}
+			text += " " + span(entry.subject, "#DEE3E8")
+			// Truncate ANSI-styled content without losing field colors or
+			// letting the subject displace the right-aligned timestamp.
+			age := relativeTime(now, entry.when)
+			if innerWidth >= 24 {
+				textWidth := max(1, innerWidth-lipgloss.Width(age)-1)
+				text = ansi.Truncate(text, textWidth, "…")
+				text += strings.Repeat(" ", max(1, innerWidth-lipgloss.Width(text)-lipgloss.Width(age))) + span(age, "#87929A")
+			}
+			rows = append(rows, line(ansi.Truncate(text, innerWidth, "…")))
+			if len(rows) < innerHeight {
+				links := strings.NewReplacer("|", "│", "-", "─", "+", "┼").Replace(entry.links)
+				rows = append(rows, line(lipgloss.NewStyle().Foreground(lipgloss.Color("#38BDF8")).Background(background).Render(links)))
+			}
+		}
+	}
+	panel := lipgloss.NewStyle().
+		Border(lipgloss.NormalBorder()).
+		BorderForeground(outline).
+		BorderBackground(background).
+		Background(background).
+		Width(width).Height(height).
+		Render(strings.Join(rows, "\n"))
+	// Replace only the existing top border, keeping the panel dimensions.
+	title := ansi.Truncate("──| Log |", innerWidth, "")
+	top := lipgloss.NewStyle().Foreground(outline).Background(background).
+		Render("┌" + title + strings.Repeat("─", innerWidth-lipgloss.Width(title)) + "┐")
+	_, body, _ := strings.Cut(panel, "\n")
+	return top + "\n" + body
+}
+
+func relativeTime(now, then time.Time) string {
+	d := now.Sub(then)
+	if d < 0 {
+		return "in future"
+	}
+	switch {
+	case d < time.Minute:
+		return "now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm ago", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh ago", int(d.Hours()))
+	case d < 30*24*time.Hour:
+		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
+	case d < 365*24*time.Hour:
+		return fmt.Sprintf("%dmo ago", int(d.Hours()/(24*30)))
+	default:
+		return fmt.Sprintf("%dy ago", int(d.Hours()/(24*365)))
+	}
 }
 
 // Panel dimensions include the border.
