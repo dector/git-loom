@@ -40,7 +40,11 @@ func renderLayout(m Model) string {
 	if m.behind > 0 {
 		header += fmt.Sprintf(" ↓ %d", m.behind)
 	}
-	top := renderBar(width, header, "? help")
+	center := ""
+	if m.upstreamLoading {
+		center = spinnerFrames[m.spinnerFrame]
+	}
+	top := renderCenteredBar(width, header, "? help", center)
 	status := ""
 	switch {
 	case m.loadErr != nil:
@@ -78,6 +82,10 @@ func renderLayout(m Model) string {
 }
 
 func renderBar(width int, left, right string) string {
+	return renderCenteredBar(width, left, right, "")
+}
+
+func renderCenteredBar(width int, left, right, center string) string {
 	contentWidth := max(0, width-2)
 	clip := lipgloss.NewStyle()
 	right = clip.MaxWidth(contentWidth).Render(right)
@@ -89,6 +97,13 @@ func renderBar(width int, left, right string) string {
 		left = ""
 	} else {
 		left = clip.MaxWidth(leftWidth).Render(left)
+	}
+	if center != "" && contentWidth > 0 {
+		// Reserve the screen's middle cell, not the middle of the free space.
+		middle := (contentWidth - 1) / 2
+		left = ansi.Truncate(left, max(0, middle-1), "")
+		right = ansi.Truncate(right, max(0, contentWidth-middle-2), "")
+		left += strings.Repeat(" ", max(0, middle-lipgloss.Width(left))) + center
 	}
 	gap := strings.Repeat(" ", max(0, contentWidth-lipgloss.Width(left)-lipgloss.Width(right)))
 	return lipgloss.NewStyle().

@@ -33,15 +33,22 @@ type upstreamMsg struct {
 func (m Model) checkUpstream() tea.Cmd {
 	directory := m.directory
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
 		run := func(args ...string) (string, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
 			cmd := exec.CommandContext(ctx, "git", append([]string{"-C", directory}, args...)...)
-			// Startup must never block on a terminal or credential prompt.
+			// Background refresh must never block on a terminal or credential prompt.
 			cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_SSH_COMMAND=ssh -oBatchMode=yes")
 			cmd.WaitDelay = time.Second
 			output, err := cmd.Output()
 			return strings.TrimSpace(string(output)), err
+		}
+		// Fetch even with detached HEAD or no upstream. A failed remote must
+		// not prevent the others from refreshing or cached counts being read.
+		if remotes, err := run("remote"); err == nil {
+			for _, remote := range strings.Fields(remotes) {
+				_, _ = run("fetch", "--quiet", "--no-tags", "--", remote)
+			}
 		}
 		branch, err := run("symbolic-ref", "--quiet", "HEAD")
 		if err != nil {
@@ -50,11 +57,6 @@ func (m Model) checkUpstream() tea.Cmd {
 		remote, err := run("for-each-ref", "--format=%(upstream:remotename)", branch)
 		if err != nil || remote == "" {
 			return upstreamMsg{}
-		}
-		if remote != "." {
-			if _, err := run("fetch", "--quiet", "--no-tags", "--", remote); err != nil {
-				return upstreamMsg{}
-			}
 		}
 		counts, err := run("rev-list", "--left-right", "--count", "HEAD...@{upstream}", "--")
 		if err != nil {

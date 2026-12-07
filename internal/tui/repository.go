@@ -62,6 +62,7 @@ type logEntry struct {
 }
 
 type batchMsg struct {
+	source  *history
 	entries []logEntry
 	done    bool
 	err     error

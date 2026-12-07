@@ -15,6 +15,10 @@ type Model struct {
 	repository, revision             string
 	directory                        string
 	ahead, behind                    int
+	upstreamLoading                  bool
+	spinnerFrame                     int
+	spinnerGeneration                uint64
+	refreshRequestID                 uint64
 	history                          *history
 	entries                          []logEntry
 	selected, offset                 int
@@ -46,14 +50,14 @@ func New() (Model, error) {
 	return Model{
 		repository: cleanText(compactPath(repo.name)), revision: cleanText(repo.revision),
 		directory: repo.name,
-		history:   repo.history, loading: true, softWrap: true,
+		history:   repo.history, loading: true, softWrap: true, upstreamLoading: true,
 		entries:      []logEntry{{subject: "~~ uncomited ~~"}},
 		filesLoading: true, filesRequestID: 1,
 	}, nil
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.loadBatch(), m.loadFiles(), m.checkUpstream())
+	return tea.Batch(m.loadBatch(), m.loadFiles(), m.checkUpstream(), spinnerTick(m.spinnerGeneration))
 }
 
 func (m Model) loadFiles() tea.Cmd {
@@ -66,7 +70,11 @@ func (m Model) loadFiles() tea.Cmd {
 }
 
 func (m Model) loadBatch() tea.Cmd {
-	return func() tea.Msg { return m.history.batch() }
+	return func() tea.Msg {
+		result := m.history.batch()
+		result.source = m.history
+		return result
+	}
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -76,8 +84,41 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+	case spinnerTickMsg:
+		if m.upstreamLoading && msg.generation == m.spinnerGeneration {
+			m.spinnerFrame = (m.spinnerFrame + 1) % len(spinnerFrames)
+			commands = append(commands, spinnerTick(m.spinnerGeneration))
+		}
 	case upstreamMsg:
+		m.upstreamLoading = false
+		m.spinnerGeneration++
 		m.ahead, m.behind = msg.ahead, msg.behind
+		commands = append(commands, m.refreshRepository())
+	case repositoryRefreshMsg:
+		if msg.requestID != m.refreshRequestID {
+			if msg.repository.history != nil {
+				msg.repository.history.close()
+			}
+			break
+		}
+		if msg.err != nil {
+			m.loadErr = msg.err
+			break
+		}
+		selectedHash := m.entries[m.selected].fullHash
+		m.history.close()
+		m.history = msg.repository.history
+		m.repository = cleanText(compactPath(msg.repository.name))
+		m.revision = cleanText(msg.repository.revision)
+		m.entries = append([]logEntry{{subject: "~~ uncomited ~~"}}, msg.batch.entries...)
+		m.loading, m.done, m.loadErr = false, msg.batch.done, msg.batch.err
+		for i, entry := range m.entries {
+			if entry.fullHash == selectedHash {
+				m.selected = i
+				break
+			}
+		}
+		refreshFiles = true
 	case diffMsg:
 		if msg.requestID == m.diffRequestID {
 			m.diffText, m.diffErr, m.diffLoading = msg.text, msg.err, false
@@ -87,11 +128,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.files, m.filesErr, m.filesLoading = msg.files, msg.err, false
 		}
 	case batchMsg:
+		if msg.source != m.history {
+			break
+		}
 		m.entries = append(m.entries, msg.entries...)
 		m.loading, m.done, m.loadErr = false, msg.done, msg.err
 	case tea.KeyPressMsg:
 		var quit bool
 		refreshFiles, quit = m.handleKey(msg.String())
+		if msg.String() == "r" {
+			commands = append(commands, m.refreshRepository())
+			if !m.upstreamLoading {
+				m.upstreamLoading = true
+				m.spinnerFrame = 0
+				commands = append(commands, m.checkUpstream(), spinnerTick(m.spinnerGeneration))
+			}
+		}
 		if quit {
 			return m, tea.Sequence(func() tea.Msg { m.history.close(); return nil }, tea.Quit)
 		}
