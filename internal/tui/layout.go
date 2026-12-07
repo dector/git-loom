@@ -219,7 +219,12 @@ func commitPanel(width, height int, m Model) string {
 					text += " " + span("("+ref+")", "#8ED5FF")
 				}
 			}
-			text += " " + span(entry.subject, subjectColor)
+			if entry.fullHash == "" {
+				text = withFileStats(span(entry.subject, "#B39A78"), m.workingStats,
+					statsColumns([]fileChange{{stats: m.workingStats}}), innerWidth, i == m.selected)
+			} else {
+				text += " " + span(entry.subject, subjectColor)
+			}
 			// Truncate ANSI-styled content without losing field colors or
 			// letting the subject displace the right-aligned timestamp.
 			age := relativeTime(now, entry.when)
@@ -230,7 +235,7 @@ func commitPanel(width, height int, m Model) string {
 			}
 			rows = append(rows, line(ansi.Truncate(text, innerWidth, "…"), i == m.selected))
 		}
-		if m.done && m.loadErr == nil && len(m.entries) > 1 && len(rows) < innerHeight {
+		if m.done && m.loadErr == nil && m.commitCount() > 0 && len(rows) < innerHeight {
 			label := ansi.Truncate("--- end ---", innerWidth, "")
 			label = strings.Repeat(" ", max(0, (innerWidth-lipgloss.Width(label))/2)) + label
 			muted := ansi.NewStyle().ForegroundColor(lipgloss.Color("#606060"))

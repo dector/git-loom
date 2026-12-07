@@ -75,7 +75,7 @@ func (m *Model) handleLogKey(key string) bool {
 		m.openContent()
 	case "enter":
 		m.setFocus(focusFiles)
-		return m.selected == 0
+		return m.selectedWorkingRow()
 	}
 	return false
 }

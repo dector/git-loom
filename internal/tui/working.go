@@ -1,0 +1,61 @@
+package tui
+
+import tea "charm.land/bubbletea/v2"
+
+type workingMsg struct {
+	requestID uint64
+	filesMsg
+}
+
+// Working totals have their own snapshot, independent of the selected commit.
+func (m Model) loadWorking() tea.Cmd {
+	return func() tea.Msg {
+		return workingMsg{requestID: m.refreshRequestID, filesMsg: readFiles(m.history.repo, "")}
+	}
+}
+
+func (m Model) hasWorkingRow() bool {
+	return len(m.entries) > 0 && m.entries[0].fullHash == ""
+}
+
+func (m Model) commitCount() int {
+	count := len(m.entries)
+	if m.hasWorkingRow() {
+		count--
+	}
+	return count
+}
+
+func (m Model) selectedWorkingRow() bool {
+	return m.hasWorkingRow() && m.selected == 0
+}
+
+// Preserve the selected commit across row insertion/removal and refreshes.
+func (m *Model) replaceEntries(commits []logEntry, working filesMsg) {
+	selectedHash := ""
+	if m.selected >= 0 && m.selected < len(m.entries) {
+		selectedHash = m.entries[m.selected].fullHash
+	}
+	m.workingStats = fileStats{unavailable: working.err != nil}
+	for _, file := range working.files {
+		m.workingStats.added += file.stats.added
+		m.workingStats.removed += file.stats.removed
+		m.workingStats.binary = m.workingStats.binary || file.stats.binary
+		m.workingStats.unavailable = m.workingStats.unavailable || file.stats.unavailable
+	}
+	m.entries = nil
+	// An unreadable working tree is not evidence that it is clean.
+	if len(working.files) > 0 || working.err != nil {
+		m.entries = append(m.entries, logEntry{subject: "· Uncommitted changes"})
+	}
+	m.entries = append(m.entries, commits...)
+	if selectedHash == "" {
+		m.selected = 0
+	}
+	for i, entry := range m.entries {
+		if entry.fullHash == selectedHash {
+			m.selected = i
+			break
+		}
+	}
+}

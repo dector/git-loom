@@ -29,6 +29,7 @@ type Model struct {
 	softWrap                         bool
 	loading, done                    bool
 	loadErr                          error
+	workingStats                     fileStats
 	files                            []fileChange
 	filesRevision                    string
 	filesLoading                     bool
@@ -51,13 +52,12 @@ func New() (Model, error) {
 		repository: cleanText(compactPath(repo.name)), revision: cleanText(repo.revision),
 		directory: repo.name,
 		history:   repo.history, loading: true, softWrap: true, upstreamLoading: true,
-		entries:      []logEntry{{subject: "~~ uncomited ~~"}},
-		filesLoading: true, filesRequestID: 1,
+		filesLoading: true,
 	}, nil
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.loadBatch(), m.loadFiles(), m.checkUpstream(), spinnerTick(m.spinnerGeneration))
+	return tea.Batch(m.loadBatch(), m.loadWorking(), m.checkUpstream(), spinnerTick(m.spinnerGeneration))
 }
 
 func (m Model) loadFiles() tea.Cmd {
@@ -105,20 +105,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.loadErr = msg.err
 			break
 		}
-		selectedHash := m.entries[m.selected].fullHash
 		m.history.close()
 		m.history = msg.repository.history
 		m.repository = cleanText(compactPath(msg.repository.name))
 		m.revision = cleanText(msg.repository.revision)
-		m.entries = append([]logEntry{{subject: "~~ uncomited ~~"}}, msg.batch.entries...)
+		m.replaceEntries(msg.batch.entries, msg.working)
 		m.loading, m.done, m.loadErr = false, msg.batch.done, msg.batch.err
-		for i, entry := range m.entries {
-			if entry.fullHash == selectedHash {
-				m.selected = i
-				break
-			}
-		}
 		refreshFiles = true
+	case workingMsg:
+		if msg.requestID == m.refreshRequestID {
+			entries := m.entries
+			if m.hasWorkingRow() {
+				entries = entries[1:]
+			}
+			m.replaceEntries(entries, msg.filesMsg)
+			refreshFiles = true
+		}
 	case diffMsg:
 		if msg.requestID == m.diffRequestID {
 			m.diffText, m.diffErr, m.diffLoading = msg.text, msg.err, false
@@ -160,6 +162,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.filesRequestID++
 			commands = append(commands, m.loadFiles())
 		}
+	} else {
+		m.filesRequestID++
+		m.files, m.filesErr, m.filesLoading = nil, nil, false
+		m.filesRevision = ""
+		m.diffPath = ""
+		m.diffText, m.diffErr, m.diffLoading = "", nil, false
+		m.diffRequestID++
 	}
 	m.clampFilesViewport()
 	path := m.diffPath
@@ -223,7 +232,7 @@ func (m *Model) clampViewport() {
 	m.selected = max(0, min(m.selected, len(m.entries)-1))
 	visible := m.visibleEntries()
 	rows := len(m.entries)
-	showEnd := m.done && m.loadErr == nil && rows > 1
+	showEnd := m.done && m.loadErr == nil && m.commitCount() > 0
 	if showEnd {
 		rows++
 	}
