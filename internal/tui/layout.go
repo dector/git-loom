@@ -2,6 +2,7 @@ package tui
 
 import (
 	"image/color"
+	"strings"
 
 	"charm.land/lipgloss/v2"
 )
@@ -11,7 +12,7 @@ var (
 	outline    = lipgloss.Color("#3E484F")
 )
 
-func renderLayout(width, height int) string {
+func renderLayout(width, height int, repository, revision string) string {
 	if width <= 0 || height <= 0 {
 		return ""
 	}
@@ -26,14 +27,31 @@ func renderLayout(width, height int) string {
 	leftWidth := max(2, panelWidth*5/12)
 	rightWidth := panelWidth - leftWidth
 
-	bar := lipgloss.NewStyle().Background(background).Width(width).Height(1).Render("")
+	top := renderBar(width, repository+" | "+revision, "? help")
+	bottom := renderBar(width, "j/k move", "")
 	left := emptyPanel(leftWidth, bodyHeight, outline)
 	right := emptyPanel(rightWidth, bodyHeight, outline)
 	gap := lipgloss.NewStyle().Background(background).Width(1).Height(bodyHeight).Render("")
 	body := lipgloss.JoinHorizontal(lipgloss.Top, left, gap, right)
-	content := lipgloss.JoinVertical(lipgloss.Left, bar, body, bar)
+	content := lipgloss.JoinVertical(lipgloss.Left, top, body, bottom)
 
 	return canvas.Render(content)
+}
+
+func renderBar(width int, left, right string) string {
+	style := lipgloss.NewStyle().Background(background)
+	right = style.MaxWidth(width).Render(right)
+	leftWidth := max(0, width-lipgloss.Width(right)-1)
+	if right == "" {
+		leftWidth = width
+	}
+	if leftWidth == 0 {
+		left = ""
+	} else {
+		left = style.MaxWidth(leftWidth).Render(left)
+	}
+	gap := strings.Repeat(" ", max(0, width-lipgloss.Width(left)-lipgloss.Width(right)))
+	return style.Width(width).Height(1).Render(left + gap + right)
 }
 
 // Panel dimensions include the border.

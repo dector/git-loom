@@ -3,12 +3,18 @@ package tui
 import tea "charm.land/bubbletea/v2"
 
 type Model struct {
-	width  int
-	height int
+	width      int
+	height     int
+	repository string
+	revision   string
 }
 
-func New() Model {
-	return Model{}
+func New() (Model, error) {
+	repository, revision, err := readRepository()
+	if err != nil {
+		return Model{}, err
+	}
+	return Model{repository: repository, revision: revision}, nil
 }
 
 func (Model) Init() tea.Cmd {
@@ -30,7 +36,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) View() tea.View {
-	view := tea.NewView(renderLayout(m.width, m.height))
+	view := tea.NewView(renderLayout(m.width, m.height, m.repository, m.revision))
 	view.AltScreen = true
 	return view
 }

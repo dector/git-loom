@@ -10,7 +10,12 @@ import (
 )
 
 func main() {
-	if _, err := tea.NewProgram(tui.New()).Run(); err != nil {
+	model, err := tui.New()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if _, err := tea.NewProgram(model).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
