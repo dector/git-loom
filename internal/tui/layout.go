@@ -340,8 +340,12 @@ func detailPanel(width, height int, m Model) string {
 				restore := ansi.NewStyle().ForegroundColor(lipgloss.Color(line.color))
 				text = muted.String() + "↪ " + restore.String() + text
 			}
+			rowBackground := background
+			if line.selected {
+				rowBackground = lipgloss.Color("#303030")
+			}
 			rows = append(rows, lipgloss.NewStyle().
-				Background(background).Foreground(lipgloss.Color(line.color)).
+				Background(rowBackground).Foreground(lipgloss.Color(line.color)).
 				Width(innerWidth).MaxWidth(innerWidth).Height(1).MaxHeight(1).
 				Render(ansi.Truncate(text, innerWidth, "…")))
 		}
