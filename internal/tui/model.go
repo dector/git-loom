@@ -2,7 +2,10 @@ package tui
 
 import tea "charm.land/bubbletea/v2"
 
-type Model struct{}
+type Model struct {
+	width  int
+	height int
+}
 
 func New() Model {
 	return Model{}
@@ -14,6 +17,9 @@ func (Model) Init() tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		m.height = msg.Height
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "q", "ctrl+c":
@@ -23,8 +29,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (Model) View() tea.View {
-	view := tea.NewView("Gitloom\n\nPress q or Ctrl+C to quit.\n")
+func (m Model) View() tea.View {
+	view := tea.NewView(renderLayout(m.width, m.height))
 	view.AltScreen = true
 	return view
 }
