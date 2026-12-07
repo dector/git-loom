@@ -54,7 +54,7 @@ func renderLayout(m Model) string {
 		help = "? / Esc close help · q quit"
 	}
 	bottom := renderBar(width, help, status)
-	logHeight, filesHeight := leftPanelHeights(bodyHeight, m.focus)
+	logHeight, filesHeight := leftPanelHeights(bodyHeight, m.leftPanelFocus())
 	left := lipgloss.JoinVertical(lipgloss.Left,
 		commitPanel(leftWidth, logHeight, m), filesPanel(leftWidth, filesHeight, m))
 	right := detailPanel(rightWidth, bodyHeight, m)
@@ -88,6 +88,13 @@ func renderBar(width int, left, right string) string {
 		Width(width).
 		Height(1).
 		Render(" " + left + gap + right + " ")
+}
+
+func (m Model) leftPanelFocus() panelFocus {
+	if m.focus == focusDetails {
+		return m.contentOrigin
+	}
+	return m.focus
 }
 
 func leftPanelHeights(height int, focus panelFocus) (int, int) {

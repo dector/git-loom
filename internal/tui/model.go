@@ -145,7 +145,7 @@ func (m Model) loadDiff() tea.Cmd {
 func (m *Model) clampFilesViewport() {
 	rows := fileTreeRows(m.files, m.collapsed)
 	m.fileSelected = max(0, min(m.fileSelected, len(rows)-1))
-	_, height := leftPanelHeights(max(0, m.height-2), m.focus)
+	_, height := leftPanelHeights(max(0, m.height-2), m.leftPanelFocus())
 	visible := max(1, height-2)
 	m.fileOffset = max(0, min(m.fileOffset, len(rows)-visible))
 	if m.fileSelected < m.fileOffset {
@@ -157,7 +157,7 @@ func (m *Model) clampFilesViewport() {
 }
 
 func (m Model) visibleEntries() int {
-	logHeight, _ := leftPanelHeights(max(0, m.height-2), m.focus)
+	logHeight, _ := leftPanelHeights(max(0, m.height-2), m.leftPanelFocus())
 	return max(1, logHeight-2)
 }
 
