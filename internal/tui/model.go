@@ -214,7 +214,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.diffRequestID++
 	}
 	m.clampFilesViewport()
-	m.previewSelected = max(0, min(m.previewSelected, len(m.files)-1))
+	m.previewSelected = max(0, min(m.previewSelected, len(m.files)))
 	path := m.diffPath
 	if m.focus == focusLog {
 		path = ""

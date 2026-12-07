@@ -12,6 +12,7 @@ type detailLine struct {
 	color        string
 	bold         bool
 	continuation bool
+	selected     bool
 }
 
 // Keep scrolling bounds and rendering based on the same wrapped content.
@@ -21,28 +22,6 @@ func (m Model) detailLines(width int) []detailLine {
 	}
 	if width <= 0 || len(m.entries) == 0 {
 		return nil
-	}
-	if m.previewFileList() {
-		switch {
-		case m.filesLoading:
-			return []detailLine{{text: "Loading files…", color: "#87929A"}}
-		case m.filesErr != nil:
-			return []detailLine{{text: ansi.Truncate("files: "+cleanText(m.filesErr.Error()), width, "…"), color: "#87929A"}}
-		case len(m.files) == 0:
-			return []detailLine{{text: "No changes", color: "#87929A"}}
-		}
-		columns := statsColumns(m.files)
-		lines := make([]detailLine, 0, len(m.files))
-		for i, file := range m.files {
-			selected := i == m.previewSelected
-			marker, color := "  ", "#B0B0B0"
-			if selected {
-				marker, color = "› ", "#38BDF8"
-			}
-			text := field(marker, color, selected) + field(file.status, fileStatusColor(file.status), selected) + " " + field(cleanText(file.path), color, selected)
-			lines = append(lines, detailLine{text: withFileStats(text, file.stats, columns, width, selected), color: color, bold: selected})
-		}
-		return lines
 	}
 	entry := m.entries[m.selected]
 	text := entry.fullHash + "\n\n" + entry.message
@@ -91,8 +70,9 @@ func (m Model) detailLines(width int) []detailLine {
 				wrapped = first + "\n" + ansi.Hardwrap(ansi.Wrap(rest, width-2, ""), width-2, true)
 			}
 		}
+		selected := m.previewFileList() && m.previewSelected == 0
 		for i, part := range strings.Split(wrapped, "\n") {
-			lines = append(lines, detailLine{text: part, color: color, bold: bold, continuation: i > 0})
+			lines = append(lines, detailLine{text: part, color: color, bold: bold || selected, continuation: i > 0, selected: selected})
 		}
 	}
 	if m.diffPath == "" {
@@ -106,9 +86,10 @@ func (m Model) detailLines(width int) []detailLine {
 			lines = append(lines, detailLine{text: "No changes", color: "#87929A"})
 		default:
 			columns := statsColumns(m.files)
-			for _, file := range m.files {
-				text := field(file.status, fileStatusColor(file.status), false) + " " + field(cleanText(file.path), "#B0B0B0", false)
-				lines = append(lines, detailLine{text: withFileStats(text, file.stats, columns, width, false), color: "#B0B0B0"})
+			for i, file := range m.files {
+				selected := m.previewFileList() && m.previewSelected == i+1
+				text := field(file.status, fileStatusColor(file.status), selected) + " " + field(cleanText(file.path), "#B0B0B0", selected)
+				lines = append(lines, detailLine{text: withFileStats(text, file.stats, columns, width, selected), color: "#B0B0B0", selected: selected})
 			}
 		}
 	}
@@ -123,15 +104,27 @@ func (m *Model) clampDetailsViewport() {
 		m.operationsOffset = max(0, min(m.operationsOffset, len(m.operationsLines(width))-visible))
 		return
 	}
+	lines := m.detailLines(width)
 	if m.previewFileList() {
-		if m.previewSelected < m.detailOffset {
-			m.detailOffset = m.previewSelected
+		// The commit is one item even when its message spans many screen rows.
+		first, last := -1, -1
+		for i, line := range lines {
+			if line.selected {
+				if first < 0 {
+					first = i
+				}
+				last = i
+			}
 		}
-		if m.previewSelected >= m.detailOffset+visible {
-			m.detailOffset = m.previewSelected - visible + 1
+		if first >= 0 {
+			if first < m.detailOffset || last-first+1 > visible {
+				m.detailOffset = first
+			} else if last >= m.detailOffset+visible {
+				m.detailOffset = last - visible + 1
+			}
 		}
 	}
-	m.detailOffset = max(0, min(m.detailOffset, len(m.detailLines(width))-visible))
+	m.detailOffset = max(0, min(m.detailOffset, len(lines)-visible))
 }
 
 func helpPanel(width, height int, focus panelFocus) string {

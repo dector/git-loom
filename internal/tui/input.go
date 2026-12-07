@@ -164,8 +164,8 @@ func (m *Model) handleDetailsKey(key string) {
 		case "ctrl+b":
 			m.previewSelected -= max(1, page-2)
 		case "enter":
-			if !m.filesLoading && m.filesErr == nil && m.previewSelected >= 0 && m.previewSelected < len(m.files) {
-				m.diffPath = m.files[m.previewSelected].path
+			if !m.filesLoading && m.filesErr == nil && m.previewSelected > 0 && m.previewSelected <= len(m.files) {
+				m.diffPath = m.files[m.previewSelected-1].path
 				m.diffRequested = true
 				m.detailOffset = 0
 			}
