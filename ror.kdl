@@ -1,0 +1,6 @@
+default task="dev"
+
+task dev {
+    description "Run Gitloom"
+    cmd "go run ./cmd/gitloom"
+}
