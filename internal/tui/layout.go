@@ -43,10 +43,14 @@ func renderLayout(m Model) string {
 	}
 	help := "Tab focus"
 	if m.focus == focusLog {
-		help += " · j/k move · J/K ±5 · gg first"
+		help += " · j/k move · J/K ±5 · gg first · Enter files"
+	} else if m.focus == focusFiles {
+		help += " · Esc log"
 	}
 	bottom := renderBar(width, help, status)
-	left := commitPanel(leftWidth, bodyHeight, m)
+	logHeight, filesHeight := leftPanelHeights(bodyHeight, m.focus)
+	left := lipgloss.JoinVertical(lipgloss.Left,
+		commitPanel(leftWidth, logHeight, m), filesPanel(leftWidth, filesHeight, m))
 	right := detailPanel(rightWidth, bodyHeight, m)
 	gap := lipgloss.NewStyle().Background(background).Width(1).Height(bodyHeight).Render("")
 	body := lipgloss.JoinHorizontal(lipgloss.Top, left, gap, right)
@@ -75,6 +79,19 @@ func renderBar(width int, left, right string) string {
 		Width(width).
 		Height(1).
 		Render(" " + left + gap + right + " ")
+}
+
+func leftPanelHeights(height int, focus panelFocus) (int, int) {
+	if height < 4 {
+		return height, 0
+	}
+	filesPercent := 40
+	if focus == focusFiles {
+		filesPercent = 60
+	}
+	files := max(3, height*filesPercent/100)
+	files = min(files, height-2)
+	return height - files, files
 }
 
 func panelOutline(focused bool) color.Color {
@@ -122,7 +139,10 @@ func commitPanel(width, height int, m Model) string {
 				node = "●"
 			}
 			graph := strings.NewReplacer("*", node, "|", "│").Replace(entry.graph)
-			text := span(graph, "#38BDF8") + " " + span(entry.hash, "#FFC176")
+			text := ""
+			if entry.fullHash != "" {
+				text = span(graph, "#38BDF8") + " " + span(entry.hash, "#FFC176")
+			}
 			if entry.refs != "" {
 				text += " " + span("("+entry.refs+")", "#8ED5FF")
 			}
@@ -130,14 +150,14 @@ func commitPanel(width, height int, m Model) string {
 			// Truncate ANSI-styled content without losing field colors or
 			// letting the subject displace the right-aligned timestamp.
 			age := relativeTime(now, entry.when)
-			if innerWidth >= 24 {
+			if innerWidth >= 24 && entry.fullHash != "" {
 				textWidth := max(1, innerWidth-lipgloss.Width(age)-1)
 				text = ansi.Truncate(text, textWidth, "…")
 				text += strings.Repeat(" ", max(1, innerWidth-lipgloss.Width(text)-lipgloss.Width(age))) + span(age, "#87929A")
 			}
 			rows = append(rows, line(ansi.Truncate(text, innerWidth, "…"), i == m.selected))
 		}
-		if m.done && m.loadErr == nil && len(m.entries) > 0 && len(rows) < innerHeight {
+		if m.done && m.loadErr == nil && len(m.entries) > 1 && len(rows) < innerHeight {
 			label := ansi.Truncate("--- end ---", innerWidth, "")
 			label = strings.Repeat(" ", max(0, (innerWidth-lipgloss.Width(label))/2)) + label
 			muted := ansi.NewStyle().ForegroundColor(lipgloss.Color("#606060"))
@@ -186,7 +206,11 @@ func detailPanel(width, height int, m Model) string {
 	var rows []string
 	if innerWidth > 0 && innerHeight > 0 && len(m.entries) > 0 {
 		entry := m.entries[m.selected]
-		text := ansi.Wrap(entry.fullHash+"\n\n"+entry.message, innerWidth, "")
+		text := entry.fullHash + "\n\n" + entry.message
+		if entry.fullHash == "" {
+			text = entry.subject
+		}
+		text = ansi.Wrap(text, innerWidth, "")
 		lines := strings.Split(text, "\n")
 		for _, line := range lines[:min(len(lines), innerHeight)] {
 			rows = append(rows, lipgloss.NewStyle().

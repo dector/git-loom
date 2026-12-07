@@ -1,0 +1,131 @@
+package tui
+
+import (
+	"errors"
+	"io/fs"
+	"sort"
+
+	git "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/utils/merkletrie"
+)
+
+type fileChange struct{ path, status string }
+type filesMsg struct {
+	requestID uint64
+	revision  string
+	files     []fileChange
+	err       error
+}
+
+func readFiles(repo *git.Repository, revision string) filesMsg {
+	result := filesMsg{revision: revision}
+	var err error
+	if revision == "" {
+		result.files, err = workingFiles(repo)
+	} else {
+		result.files, err = commitFiles(repo, revision)
+	}
+	result.err = err
+	sort.Slice(result.files, func(i, j int) bool { return result.files[i].path < result.files[j].path })
+	return result
+}
+
+func commitFiles(repo *git.Repository, revision string) ([]fileChange, error) {
+	commit, err := repo.CommitObject(plumbing.NewHash(revision))
+	if err != nil {
+		return nil, err
+	}
+	tree, err := commit.Tree()
+	if err != nil {
+		return nil, err
+	}
+	var parentTree *object.Tree
+	if commit.NumParents() > 0 {
+		parent, err := commit.Parent(0)
+		if err != nil {
+			return nil, err
+		}
+		parentTree, err = parent.Tree()
+		if err != nil {
+			return nil, err
+		}
+	}
+	changes, err := object.DiffTree(parentTree, tree)
+	if err != nil {
+		return nil, err
+	}
+	var files []fileChange
+	for _, change := range changes {
+		action, err := change.Action()
+		if err != nil {
+			return nil, err
+		}
+		file := fileChange{path: change.To.Name, status: "M"}
+		switch action {
+		case merkletrie.Insert:
+			file.status = "A"
+		case merkletrie.Delete:
+			file.path, file.status = change.From.Name, "D"
+		}
+		files = append(files, file)
+	}
+	return files, nil
+}
+
+func workingFiles(repo *git.Repository) ([]fileChange, error) {
+	worktree, err := repo.Worktree()
+	if err != nil {
+		return nil, err
+	}
+	status, err := worktree.StatusWithOptions(git.StatusOptions{Strategy: git.Preload})
+	if err != nil {
+		return nil, err
+	}
+	var headTree *object.Tree
+	head, err := repo.Head()
+	if err == nil {
+		commit, err := repo.CommitObject(head.Hash())
+		if err != nil {
+			return nil, err
+		}
+		headTree, err = commit.Tree()
+		if err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, plumbing.ErrReferenceNotFound) {
+		return nil, err
+	}
+	var files []fileChange
+	for path, state := range status {
+		if state.Staging == git.Unmodified && state.Worktree == git.Unmodified {
+			continue
+		}
+		existed := false
+		if headTree != nil {
+			_, err := headTree.FindEntry(path)
+			if err == nil {
+				existed = true
+			} else if !errors.Is(err, object.ErrEntryNotFound) && !errors.Is(err, object.ErrDirectoryNotFound) {
+				return nil, err
+			}
+		}
+		_, err := worktree.Filesystem.Lstat(path)
+		exists := err == nil
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		code := "M"
+		switch {
+		case !existed && !exists:
+			continue
+		case !existed:
+			code = "A"
+		case !exists:
+			code = "D"
+		}
+		files = append(files, fileChange{path: path, status: code})
+	}
+	return files, nil
+}

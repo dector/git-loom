@@ -6,6 +6,7 @@ type panelFocus int
 
 const (
 	focusLog panelFocus = iota
+	focusFiles
 	focusDetails
 )
 
@@ -19,6 +20,11 @@ type Model struct {
 	focus                panelFocus
 	loading, done        bool
 	loadErr              error
+	files                []fileChange
+	filesRevision        string
+	filesLoading         bool
+	filesErr             error
+	filesRequestID       uint64
 }
 
 func New() (Model, error) {
@@ -29,11 +35,22 @@ func New() (Model, error) {
 	return Model{
 		repository: cleanText(repo.name), revision: cleanText(repo.revision),
 		history: repo.history, loading: true,
+		entries:      []logEntry{{subject: "~~ uncomited ~~"}},
+		filesLoading: true, filesRequestID: 1,
 	}, nil
 }
 
 func (m Model) Init() tea.Cmd {
-	return m.loadBatch()
+	return tea.Batch(m.loadBatch(), m.loadFiles())
+}
+
+func (m Model) loadFiles() tea.Cmd {
+	revision := m.entries[m.selected].fullHash
+	return func() tea.Msg {
+		result := readFiles(m.history.repo, revision)
+		result.requestID = m.filesRequestID
+		return result
+	}
 }
 
 func (m Model) loadBatch() tea.Cmd {
@@ -41,10 +58,16 @@ func (m Model) loadBatch() tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	refreshFiles := false
+	var commands []tea.Cmd
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+	case filesMsg:
+		if msg.requestID == m.filesRequestID && msg.revision == m.filesRevision {
+			m.files, m.filesErr, m.filesLoading = msg.files, msg.err, false
+		}
 	case batchMsg:
 		m.entries = append(m.entries, msg.entries...)
 		m.loading, m.done, m.loadErr = false, msg.done, msg.err
@@ -61,10 +84,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch key {
 		case "q", "ctrl+c":
 			return m, tea.Sequence(func() tea.Msg { m.history.close(); return nil }, tea.Quit)
-		case "tab", "shift+tab":
+		case "tab":
+			m.focus = (m.focus + 1) % 3
+			refreshFiles = m.focus == focusFiles && m.selected == 0
+		case "shift+tab":
+			m.focus = (m.focus + 2) % 3
+			refreshFiles = m.focus == focusFiles && m.selected == 0
+		case "enter":
 			if m.focus == focusLog {
-				m.focus = focusDetails
-			} else {
+				m.focus = focusFiles
+				refreshFiles = m.selected == 0
+			}
+		case "esc":
+			if m.focus == focusFiles {
 				m.focus = focusLog
 			}
 		default:
@@ -83,24 +115,34 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	m.clampViewport()
+	if len(m.entries) > 0 {
+		revision := m.entries[m.selected].fullHash
+		if revision != m.filesRevision || refreshFiles {
+			m.filesRevision, m.filesLoading, m.filesErr = revision, true, nil
+			m.files = nil
+			m.filesRequestID++
+			commands = append(commands, m.loadFiles())
+		}
+	}
 	// Only one command may be in flight. Filling a tall viewport also loads
 	// another batch without requiring an extra key press.
 	if !m.loading && !m.done && m.selected+m.visibleEntries()+20 >= len(m.entries) {
 		m.loading = true
-		return m, m.loadBatch()
+		commands = append(commands, m.loadBatch())
 	}
-	return m, nil
+	return m, tea.Batch(commands...)
 }
 
 func (m Model) visibleEntries() int {
-	return max(1, m.height-4)
+	logHeight, _ := leftPanelHeights(max(0, m.height-2), m.focus)
+	return max(1, logHeight-2)
 }
 
 func (m *Model) clampViewport() {
 	m.selected = max(0, min(m.selected, len(m.entries)-1))
 	visible := m.visibleEntries()
 	rows := len(m.entries)
-	showEnd := m.done && m.loadErr == nil && rows > 0
+	showEnd := m.done && m.loadErr == nil && rows > 1
 	if showEnd {
 		rows++
 	}
