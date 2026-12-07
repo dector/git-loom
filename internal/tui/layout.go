@@ -31,7 +31,16 @@ func renderLayout(m Model) string {
 	leftWidth := max(2, panelWidth/2)
 	rightWidth := panelWidth - leftWidth
 
-	top := renderBar(width, m.repository+" | "+m.revision, "? help")
+	branch := ansi.NewStyle().ForegroundColor(lipgloss.Color("#87929A")).String() +
+		"( " + m.revision + ")" + ansi.NewStyle().DefaultForegroundColor().String()
+	header := m.repository + " " + branch
+	if m.ahead > 0 {
+		header += fmt.Sprintf(" ↑ %d", m.ahead)
+	}
+	if m.behind > 0 {
+		header += fmt.Sprintf(" ↓ %d", m.behind)
+	}
+	top := renderBar(width, header, "? help")
 	status := ""
 	switch {
 	case m.loadErr != nil:

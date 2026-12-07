@@ -13,6 +13,8 @@ const (
 type Model struct {
 	width, height                    int
 	repository, revision             string
+	directory                        string
+	ahead, behind                    int
 	history                          *history
 	entries                          []logEntry
 	selected, offset                 int
@@ -42,15 +44,16 @@ func New() (Model, error) {
 		return Model{}, err
 	}
 	return Model{
-		repository: cleanText(repo.name), revision: cleanText(repo.revision),
-		history: repo.history, loading: true, softWrap: true,
+		repository: cleanText(compactPath(repo.name)), revision: cleanText(repo.revision),
+		directory: repo.name,
+		history:   repo.history, loading: true, softWrap: true,
 		entries:      []logEntry{{subject: "~~ uncomited ~~"}},
 		filesLoading: true, filesRequestID: 1,
 	}, nil
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.loadBatch(), m.loadFiles())
+	return tea.Batch(m.loadBatch(), m.loadFiles(), m.checkUpstream())
 }
 
 func (m Model) loadFiles() tea.Cmd {
@@ -73,6 +76,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+	case upstreamMsg:
+		m.ahead, m.behind = msg.ahead, msg.behind
 	case diffMsg:
 		if msg.requestID == m.diffRequestID {
 			m.diffText, m.diffErr, m.diffLoading = msg.text, msg.err, false

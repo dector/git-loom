@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -32,9 +32,12 @@ func readRepository() (repository, error) {
 	if err != nil {
 		return repository{}, fmt.Errorf("find Git repository: %w", err)
 	}
-	worktree, err := r.Worktree()
-	if err != nil {
+	if _, err := r.Worktree(); err != nil {
 		return repository{}, fmt.Errorf("read Git worktree: %w", err)
+	}
+	directory, err := os.Getwd()
+	if err != nil {
+		return repository{}, fmt.Errorf("read working directory: %w", err)
 	}
 	head, err := r.Reference(plumbing.HEAD, false)
 	if err != nil {
@@ -45,7 +48,7 @@ func readRepository() (repository, error) {
 		revision = head.Target().Short()
 	}
 	return repository{
-		name: filepath.Base(worktree.Filesystem.Root()), revision: revision,
+		name: directory, revision: revision,
 		history: &history{repo: r},
 	}, nil
 }
