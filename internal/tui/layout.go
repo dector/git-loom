@@ -246,7 +246,11 @@ func commitPanel(width, height int, m Model) string {
 				}
 			}
 			if entry.fullHash == "" {
-				text = span(entry.subject, "#B39A78")
+				workingColor := "#B39A78"
+				if m.workingClean {
+					workingColor = "#87929A"
+				}
+				text = span(entry.subject, workingColor)
 				if m.workingClean {
 					text = withRowSuffix(text, span("none", "#87929A"), innerWidth)
 				} else {
