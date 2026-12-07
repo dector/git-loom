@@ -54,12 +54,13 @@ func readRepository() (repository, error) {
 }
 
 type logEntry struct {
-	hash, refs, subject string
-	fullHash, message   string
-	when                time.Time
-	graph, links        string
-	isHead, localOnly   bool
-	isBranchTip         bool
+	hash, subject     string
+	refs              []string
+	fullHash, message string
+	when              time.Time
+	graph, links      string
+	isHead, localOnly bool
+	isBranchTip       bool
 }
 
 type batchMsg struct {
@@ -123,20 +124,12 @@ func (h *history) init() error {
 	if err == nil {
 		h.head = head.Hash()
 		tips[head.Hash()] = true
-		label := "HEAD"
-		if head.Name().IsBranch() {
-			branch := cleanText(head.Name().Short())
-			label += " → " + branch
-			for i, ref := range h.refs[head.Hash()] {
-				if ref == branch {
-					h.refs[head.Hash()] = append(h.refs[head.Hash()][:i], h.refs[head.Hash()][i+1:]...)
-					break
-				}
-			}
-		}
-		h.refs[head.Hash()] = append(h.refs[head.Hash()], label)
+		h.refs[head.Hash()] = append(h.refs[head.Hash()], "HEAD")
 	} else if !errors.Is(err, plumbing.ErrReferenceNotFound) {
 		return err
+	}
+	for hash := range h.refs {
+		sort.Strings(h.refs[hash])
 	}
 	for hash := range tips {
 		commit, err := h.repo.CommitObject(hash)
@@ -144,7 +137,6 @@ func (h *history) init() error {
 			return err
 		}
 		heap.Push(&h.queue, commit)
-		sort.Strings(h.refs[hash])
 	}
 	h.initialized = true
 	return nil
@@ -162,6 +154,7 @@ func (h *history) readRemoteCommits() error {
 	if err := refs.ForEach(func(ref *plumbing.Reference) error {
 		if ref.Name().IsRemote() && ref.Type() == plumbing.HashReference {
 			h.branchTips[ref.Hash()] = true
+			h.refs[ref.Hash()] = append(h.refs[ref.Hash()], cleanText(ref.Name().Short()))
 			pending = append(pending, ref.Hash())
 		}
 		return nil
@@ -254,7 +247,7 @@ func (h *history) batch() batchMsg {
 		graph, links := h.graph(commit)
 		subject, _, _ := strings.Cut(commit.Message, "\n")
 		result.entries = append(result.entries, logEntry{
-			hash: commit.Hash.String()[:6], refs: strings.Join(h.refs[commit.Hash], ", "),
+			hash: commit.Hash.String()[:6], refs: h.refs[commit.Hash],
 			subject: cleanText(subject), when: commit.Committer.When,
 			fullHash: commit.Hash.String(), message: cleanMessage(commit.Message),
 			graph: graph, links: links, isHead: commit.Hash == h.head,

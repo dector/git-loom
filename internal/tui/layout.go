@@ -137,10 +137,11 @@ func commitPanel(width, height int, m Model) string {
 	border := panelOutline(m.focus == focusLog)
 	innerWidth, innerHeight := max(0, width-2), max(0, height-2)
 	var rows []string
+	selectionBackground := lipgloss.Color("#303030")
 	line := func(text string, selected bool) string {
 		style := lipgloss.NewStyle().Background(background)
 		if selected {
-			style = style.Background(lipgloss.Color("#303030"))
+			style = style.Background(selectionBackground)
 		}
 		return style.Width(innerWidth).MaxWidth(innerWidth).Height(1).MaxHeight(1).Render(text)
 	}
@@ -157,6 +158,10 @@ func commitPanel(width, height int, m Model) string {
 		now := time.Now()
 		for i := m.offset; i < len(m.entries) && len(rows) < innerHeight; i++ {
 			entry := m.entries[i]
+			rowBackground := background
+			if i == m.selected {
+				rowBackground = selectionBackground
+			}
 			span := func(text, color string) string {
 				style := ansi.NewStyle().ForegroundColor(lipgloss.Color(color))
 				if i == m.selected {
@@ -202,8 +207,17 @@ func commitPanel(width, height int, m Model) string {
 			if entry.fullHash != "" {
 				text = graph + " " + span(entry.hash, hashColor)
 			}
-			if entry.refs != "" {
-				text += " " + span("("+entry.refs+")", "#8ED5FF")
+			for _, ref := range entry.refs {
+				if ref == "HEAD" || ref == "trunk" || strings.HasPrefix(ref, "origin/") {
+					chip := ansi.NewStyle().ForegroundColor(background).BackgroundColor(lipgloss.Color("#38BDF8"))
+					if i == m.selected {
+						chip = chip.Bold()
+					}
+					restore := ansi.NewStyle().Normal().DefaultForegroundColor().BackgroundColor(rowBackground)
+					text += " " + chip.String() + " " + ref + " " + restore.String()
+				} else {
+					text += " " + span("("+ref+")", "#8ED5FF")
+				}
 			}
 			text += " " + span(entry.subject, subjectColor)
 			// Truncate ANSI-styled content without losing field colors or
