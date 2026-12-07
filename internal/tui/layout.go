@@ -10,6 +10,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// Keep HEAD label rendering available for future graph navigation.
+const showHeadTag = false
+
 var (
 	background = lipgloss.Color("#202020")
 	outline    = lipgloss.Color("#3E484F")
@@ -234,6 +237,9 @@ func commitPanel(width, height int, m Model) string {
 				text = graph + " " + span(entry.hash, hashColor)
 			}
 			for _, ref := range entry.refs {
+				if ref == "HEAD" && !showHeadTag {
+					continue
+				}
 				if ref == "HEAD" || ref == "trunk" || strings.HasPrefix(ref, "origin/") {
 					chip := ansi.NewStyle().ForegroundColor(background).BackgroundColor(lipgloss.Color("#38BDF8"))
 					if i == m.selected {
