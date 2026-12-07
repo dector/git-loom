@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"sort"
@@ -58,13 +59,22 @@ type fileStatsMsg struct {
 	stats     []fileStats
 }
 
-func readFiles(repo *git.Repository, revision string) filesMsg {
+func readFiles(ctx context.Context, repo *git.Repository, revision string) filesMsg {
+	if err := ctx.Err(); err != nil {
+		return filesMsg{revision: revision, err: err}
+	}
 	result := readFileList(repo, revision)
 	if result.err == nil {
-		result.processor = newFileDiffProcessor(repo, revision, result.files)
+		result.processor = newFileDiffProcessor(ctx, repo, revision, result.files)
 		for i := range result.files {
+			if result.processor.ctx.Err() != nil {
+				break
+			}
 			result.files[i].stats, _ = result.processor.process(result.files[i].path)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		result.err = err
 	}
 	return result
 }

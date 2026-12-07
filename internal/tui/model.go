@@ -1,6 +1,10 @@
 package tui
 
-import tea "charm.land/bubbletea/v2"
+import (
+	"context"
+
+	tea "charm.land/bubbletea/v2"
+)
 
 type panelFocus int
 
@@ -19,6 +23,8 @@ type Model struct {
 	spinnerFrame                     int
 	spinnerGeneration                uint64
 	refreshRequestID                 uint64
+	workingContext                   context.Context
+	cancelWorking                    context.CancelFunc
 	history                          *history
 	entries                          []logEntry
 	selected, offset                 int
@@ -63,7 +69,9 @@ func New() (Model, error) {
 	if err != nil {
 		return Model{}, err
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	return Model{
+		workingContext: ctx, cancelWorking: cancel,
 		repository: cleanText(compactPath(repo.name)), revision: cleanText(repo.revision),
 		directory: repo.name,
 		history:   repo.history, loading: true, softWrap: true, upstreamLoading: true,
@@ -94,7 +102,13 @@ func (m Model) loadFileStats() tea.Cmd {
 	return func() tea.Msg {
 		stats := make([]fileStats, len(paths))
 		for i, path := range paths {
+			if processor.ctx.Err() != nil {
+				return nil
+			}
 			stats[i], _ = processor.process(path)
+		}
+		if processor.ctx.Err() != nil {
+			return nil
 		}
 		return fileStatsMsg{requestID: requestID, revision: revision, stats: stats}
 	}
@@ -154,6 +168,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.err != nil {
 			m.loadErr = msg.err
+			// The refresh cancelled any initial working-tree load. Retry with
+			// the current context and request ID, keeping the existing history.
+			commands = append(commands, m.loadWorking())
+			// A failed refresh keeps the displayed generation. Its previous
+			// processor was cancelled when the refresh started, so rearm it.
+			if m.fileDiffs != nil && m.fileDiffs.ctx.Err() != nil {
+				m.fileDiffs = newFileDiffProcessor(context.Background(), m.history.repo, m.filesRevision, m.files)
+				commands = append(commands, m.loadFileStats())
+				m.diffRequested = true
+			}
 			break
 		}
 		m.history.close()
@@ -184,13 +208,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.diffRequested = true
 			if msg.err == nil {
 				m.fileDiffs = msg.processor
-				if m.fileDiffs == nil {
-					m.fileDiffs = newFileDiffProcessor(m.history.repo, msg.revision, msg.files)
+				// A queued snapshot may outlive the refresh that cancelled it.
+				if m.fileDiffs == nil || m.fileDiffs.ctx.Err() != nil {
+					m.fileDiffs = newFileDiffProcessor(context.Background(), m.history.repo, msg.revision, msg.files)
 					if len(msg.files) > 0 {
 						commands = append(commands, m.loadFileStats())
 					}
 				}
 			}
+		} else if msg.processor != nil && msg.processor != m.fileDiffs {
+			msg.processor.cancel()
 		}
 	case fileStatsMsg:
 		if msg.requestID == m.filesRequestID && msg.revision == m.filesRevision && len(msg.stats) == len(m.files) {
@@ -225,6 +252,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if quit {
+			m.cancelWorking()
+			if m.fileDiffs != nil {
+				m.fileDiffs.cancel()
+			}
 			return m, tea.Sequence(func() tea.Msg { m.history.close(); return nil }, tea.Quit)
 		}
 	}
@@ -241,6 +272,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.filesRevision, m.filesLoading, m.filesErr = revision, true, nil
 			// Keep the previous list visible until its replacement arrives.
 			m.filesRequestID++
+			// A working snapshot can also be the displayed processor. Do not
+			// cancel it if this update is adopting that same snapshot again.
+			if m.fileDiffs != nil && (revision != "" || workingSnapshot == nil || m.fileDiffs != workingSnapshot.processor) {
+				m.fileDiffs.cancel()
+			}
 			m.fileDiffs = nil
 			m.diffRequested = true
 			if revision == "" && workingSnapshot != nil {
@@ -256,6 +292,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	} else {
 		m.filesRequestID++
+		if m.fileDiffs != nil {
+			m.fileDiffs.cancel()
+		}
 		m.fileDiffs = nil
 		m.files, m.filesErr, m.filesLoading = nil, nil, false
 		m.filesRevision = ""
@@ -310,6 +349,9 @@ func (m Model) loadDiff() tea.Cmd {
 	processor, path, requestID := m.fileDiffs, m.diffPath, m.diffRequestID
 	return func() tea.Msg {
 		_, result := processor.process(path)
+		if processor.ctx.Err() != nil {
+			return nil
+		}
 		result.requestID = requestID
 		return result
 	}

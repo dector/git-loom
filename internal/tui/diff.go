@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -72,6 +73,8 @@ func (p filePatch) Message() string                { return "" }
 // Only that batch is retained; navigation and refresh replace the processor.
 // Keep the formatted result, not the source contents and diff chunks as well.
 type fileDiffProcessor struct {
+	ctx      context.Context
+	cancel   context.CancelFunc
 	repo     *git.Repository
 	revision string
 	files    map[string]*processedFileDiff
@@ -83,8 +86,9 @@ type processedFileDiff struct {
 	preview diffMsg
 }
 
-func newFileDiffProcessor(repo *git.Repository, revision string, files []fileChange) *fileDiffProcessor {
-	processor := &fileDiffProcessor{repo: repo, revision: revision, files: make(map[string]*processedFileDiff, len(files))}
+func newFileDiffProcessor(ctx context.Context, repo *git.Repository, revision string, files []fileChange) *fileDiffProcessor {
+	ctx, cancel := context.WithCancel(ctx)
+	processor := &fileDiffProcessor{ctx: ctx, cancel: cancel, repo: repo, revision: revision, files: make(map[string]*processedFileDiff, len(files))}
 	for _, file := range files {
 		processor.files[file.path] = &processedFileDiff{}
 	}
@@ -92,27 +96,51 @@ func newFileDiffProcessor(repo *git.Repository, revision string, files []fileCha
 }
 
 func (p *fileDiffProcessor) process(path string) (fileStats, diffMsg) {
+	if err := p.ctx.Err(); err != nil {
+		return fileStats{unavailable: true}, diffMsg{err: err}
+	}
 	entry := p.files[path]
 	if entry == nil {
 		return fileStats{unavailable: true}, diffMsg{err: errors.New("file is not in the current file list")}
 	}
 	entry.once.Do(func() {
-		entry.stats, entry.preview = processFileDiff(p.repo, p.revision, path)
+		entry.stats, entry.preview = processFileDiff(p.ctx, p.repo, p.revision, path)
 	})
 	return entry.stats, entry.preview
 }
 
-func processFileDiff(repo *git.Repository, revision, path string) (fileStats, diffMsg) {
-	from, to, err := diffFiles(repo, revision, path)
-	if err != nil {
+func processFileDiff(ctx context.Context, repo *git.Repository, revision, path string) (fileStats, diffMsg) {
+	cancelled := func(err error) (fileStats, diffMsg) {
 		return fileStats{unavailable: true}, diffMsg{err: err}
 	}
+	if err := ctx.Err(); err != nil {
+		return cancelled(err)
+	}
+	from, to, err := diffFiles(ctx, repo, revision, path)
+	if err != nil {
+		return cancelled(err)
+	}
+	if err := ctx.Err(); err != nil {
+		return cancelled(err)
+	}
+	// linediff has no context support. Let an in-flight call finish, but do
+	// not start stats/formatting or another file after cancellation.
 	patch := makeFilePatch(from, to)
+	if err := ctx.Err(); err != nil {
+		return cancelled(err)
+	}
 	stats := patchStats(patch)
+	if err := ctx.Err(); err != nil {
+		return cancelled(err)
+	}
 	if from == nil && to == nil {
 		return stats, diffMsg{text: "No changes"}
 	}
-	return stats, formatFilePatch(patch)
+	preview := formatFilePatch(patch)
+	if err := ctx.Err(); err != nil {
+		return cancelled(err)
+	}
+	return stats, preview
 }
 
 func formatFilePatch(patch filePatch) diffMsg {
@@ -152,7 +180,7 @@ func makeFilePatch(from, to *diffFile) filePatch {
 	return patch
 }
 
-func diffFiles(repo *git.Repository, revision, path string) (*diffFile, *diffFile, error) {
+func diffFiles(ctx context.Context, repo *git.Repository, revision, path string) (*diffFile, *diffFile, error) {
 	var before, after *object.Tree
 	if revision != "" {
 		commit, err := repo.CommitObject(plumbing.NewHash(revision))
@@ -188,8 +216,14 @@ func diffFiles(repo *git.Repository, revision, path string) (*diffFile, *diffFil
 			return nil, nil, err
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	from, err := treeDiffFile(before, path)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
 	var to *diffFile
