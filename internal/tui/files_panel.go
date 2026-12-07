@@ -127,9 +127,13 @@ func filesPanel(width, height int, m Model) string {
 	innerWidth, innerHeight := max(0, width-2), max(0, height-2)
 	rows := fileTreeRows(m.files, m.collapsed)
 	rendered := make([]string, 0, innerHeight)
-	line := func(text string) string {
-		return lipgloss.NewStyle().Background(background).Foreground(lipgloss.Color("#B0B0B0")).
-			Width(innerWidth).MaxWidth(innerWidth).Height(1).MaxHeight(1).Render(ansi.Truncate(text, innerWidth, "…"))
+	line := func(text string, selected bool) string {
+		style := lipgloss.NewStyle().Background(background).Foreground(lipgloss.Color("#B0B0B0"))
+		if selected {
+			style = style.Background(lipgloss.Color("#303030"))
+		}
+		return style.Width(innerWidth).MaxWidth(innerWidth).Height(1).MaxHeight(1).
+			Render(ansi.Truncate(text, innerWidth, "…"))
 	}
 	message := ""
 	switch {
@@ -141,7 +145,7 @@ func filesPanel(width, height int, m Model) string {
 		message = "No changes"
 	}
 	if message != "" && innerHeight > 0 {
-		rendered = append(rendered, line(message))
+		rendered = append(rendered, line(message, false))
 	} else {
 		for i := m.fileOffset; i < len(rows) && len(rendered) < innerHeight; i++ {
 			row := rows[i]
@@ -166,7 +170,7 @@ func filesPanel(width, height int, m Model) string {
 					text = field(ansi.Truncate(count, innerWidth, ""), "#87929A", selected)
 				}
 			}
-			rendered = append(rendered, line(text))
+			rendered = append(rendered, line(text, selected))
 		}
 	}
 	border := panelOutline(m.focus == focusFiles)
