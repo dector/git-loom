@@ -43,7 +43,7 @@ func New() (Model, error) {
 	}
 	return Model{
 		repository: cleanText(repo.name), revision: cleanText(repo.revision),
-		history: repo.history, loading: true,
+		history: repo.history, loading: true, softWrap: true,
 		entries:      []logEntry{{subject: "~~ uncomited ~~"}},
 		filesLoading: true, filesRequestID: 1,
 	}, nil

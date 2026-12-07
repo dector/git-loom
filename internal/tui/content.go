@@ -10,6 +10,7 @@ import (
 type detailLine struct {
 	text         string
 	color        string
+	bold         bool
 	continuation bool
 }
 
@@ -34,17 +35,26 @@ func (m Model) detailLines(width int) []detailLine {
 		text = cleanText(m.diffPath) + "\n\n" + text
 	}
 	var lines []detailLine
-	for _, original := range strings.Split(text, "\n") {
-		color := "#B0B0B0"
+	for index, original := range strings.Split(text, "\n") {
+		color, bold := "#87929A", false
 		if m.diffPath != "" {
+			color = "#B0B0B0"
 			switch {
+			case index == 0, strings.HasPrefix(original, "--- "), strings.HasPrefix(original, "+++ "):
+				color, bold = "#C4A7E7", true
+			case strings.HasPrefix(original, "diff --git "), strings.HasPrefix(original, "@@"):
+				color, bold = "#38BDF8", true
+			case strings.HasPrefix(original, "index "), strings.HasPrefix(original, "\\ No newline"):
+				color = "#87929A"
 			case strings.HasPrefix(original, "+"):
 				color = "#8FD49B"
 			case strings.HasPrefix(original, "-"):
 				color = "#F08080"
-			case strings.HasPrefix(original, "@@"):
-				color = "#38BDF8"
 			}
+		} else if entry.fullHash != "" && index == 0 {
+			color = "#FFC176"
+		} else if (entry.fullHash != "" && index == 2) || (entry.fullHash == "" && index == 0) {
+			color, bold = "#B0B0B0", true
 		}
 		wrapped := original
 		if m.softWrap {
@@ -57,11 +67,11 @@ func (m Model) detailLines(width int) []detailLine {
 			}
 		}
 		for i, part := range strings.Split(wrapped, "\n") {
-			lines = append(lines, detailLine{text: part, color: color, continuation: i > 0})
+			lines = append(lines, detailLine{text: part, color: color, bold: bold, continuation: i > 0})
 		}
 	}
 	if m.diffPath == "" {
-		lines = append(lines, detailLine{color: "#B0B0B0"}, detailLine{text: "Files", color: "#B0B0B0"})
+		lines = append(lines, detailLine{color: "#B0B0B0"}, detailLine{text: "Files", color: "#38BDF8", bold: true})
 		switch {
 		case m.filesLoading:
 			lines = append(lines, detailLine{text: "Loading files…", color: "#87929A"})

@@ -225,6 +225,9 @@ func detailPanel(width, height int, m Model) string {
 		start := min(m.detailOffset, len(lines))
 		for _, line := range lines[start:min(len(lines), start+innerHeight)] {
 			text := line.text
+			if line.bold {
+				text = ansi.NewStyle().Bold().String() + text + ansi.NewStyle().Normal().String()
+			}
 			if m.softWrap && line.continuation && innerWidth > 2 {
 				muted := ansi.NewStyle().ForegroundColor(lipgloss.Color("#87929A"))
 				restore := ansi.NewStyle().ForegroundColor(lipgloss.Color(line.color))
