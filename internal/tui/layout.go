@@ -166,19 +166,21 @@ func commitPanel(width, height int, m Model) string {
 				reset := ansi.NewStyle().Normal().DefaultForegroundColor()
 				return style.String() + text + reset.String()
 			}
-			node := "○"
+			node := "⊙"
 			if entry.isHead {
 				node = "●"
 			}
-			nodeColor := "#38BDF8"
 			if entry.localOnly {
-				nodeColor = "#A5DCFF"
+				node = "○"
+				if entry.isHead {
+					node = "◐"
+				}
 			}
 			graph := ""
 			for _, cell := range entry.graph {
 				switch cell {
 				case '*':
-					graph += span(node, nodeColor)
+					graph += span(node, "#38BDF8")
 				case '|':
 					graph += span("│", "#38BDF8")
 				default:
