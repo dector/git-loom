@@ -103,11 +103,14 @@ func (m *Model) clampDetailsViewport() {
 		width = max(0, m.width-2)
 	}
 	visible := max(1, m.height-4)
+	// Rebuild on every update so scrolling and rendering share the same lines,
+	// without cache keys or invalidation rules.
+	m.detailContent = m.detailLines(width)
+	lines := m.detailContent
 	if m.operationsOpen {
-		m.operationsOffset = max(0, min(m.operationsOffset, len(m.operationsLines(width))-visible))
+		m.operationsOffset = max(0, min(m.operationsOffset, len(lines)-visible))
 		return
 	}
-	lines := m.detailLines(width)
 	if m.previewFileList() {
 		// The commit is one item even when its message spans many screen rows.
 		first, last := -1, -1

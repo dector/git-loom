@@ -36,6 +36,7 @@ type Model struct {
 	helpOpen                         bool
 	focusMode                        bool
 	detailOffset                     int
+	detailContent                    []detailLine
 	softWrap                         bool
 	loading, done                    bool
 	loadErr                          error

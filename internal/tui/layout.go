@@ -100,20 +100,12 @@ func renderLayout(m Model) string {
 		help, status = colored(ansi.Truncate(m.operationError, max(0, width-2), "…"), "#E06C75"), ""
 	}
 	bottom := renderBar(width, help, status)
-	logHeight, filesHeight := m.leftPanelHeights()
-	left := lipgloss.JoinVertical(lipgloss.Left,
-		commitPanel(leftWidth, logHeight, m), filesPanel(leftWidth, filesHeight, m))
 	rightModel := m
 	if m.operationsOpen {
 		rightModel.detailOffset = m.operationsOffset
 		rightModel.focus = focusDetails
 	}
-	right := detailPanel(rightWidth, bodyHeight, rightModel)
-	if m.helpOpen {
-		right = helpPanel(rightWidth, bodyHeight, m.focus)
-	}
-	gap := lipgloss.NewStyle().Background(background).Width(1).Height(bodyHeight).Render("")
-	body := lipgloss.JoinHorizontal(lipgloss.Top, left, gap, right)
+	var body string
 	if m.focusMode {
 		switch {
 		case m.helpOpen:
@@ -127,6 +119,18 @@ func renderLayout(m Model) string {
 		default:
 			body = detailPanel(width, bodyHeight, m)
 		}
+	} else {
+		logHeight, filesHeight := m.leftPanelHeights()
+		left := lipgloss.JoinVertical(lipgloss.Left,
+			commitPanel(leftWidth, logHeight, m), filesPanel(leftWidth, filesHeight, m))
+		var right string
+		if m.helpOpen {
+			right = helpPanel(rightWidth, bodyHeight, m.focus)
+		} else {
+			right = detailPanel(rightWidth, bodyHeight, rightModel)
+		}
+		gap := lipgloss.NewStyle().Background(background).Width(1).Height(bodyHeight).Render("")
+		body = lipgloss.JoinHorizontal(lipgloss.Top, left, gap, right)
 	}
 	content := lipgloss.JoinVertical(lipgloss.Left, top, body, bottom)
 
@@ -351,7 +355,7 @@ func relativeTime(now, then time.Time) string {
 func detailPanel(width, height int, m Model) string {
 	innerWidth, innerHeight := max(0, width-2), max(0, height-2)
 	var rows []string
-	lines := m.detailLines(innerWidth)
+	lines := m.detailContent
 	if innerWidth > 0 && innerHeight > 0 {
 		start := min(m.detailOffset, len(lines))
 		for _, line := range lines[start:min(len(lines), start+innerHeight)] {
