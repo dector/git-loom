@@ -45,7 +45,7 @@ func renderLayout(m Model) string {
 	if m.focus == focusLog {
 		help += " · j/k move · J/K ±5 · gg first · Enter files"
 	} else if m.focus == focusFiles {
-		help += " · Esc log"
+		help += " · j/k move · J/K ±5 · gg first · Enter fold · Esc log"
 	}
 	bottom := renderBar(width, help, status)
 	logHeight, filesHeight := leftPanelHeights(bodyHeight, m.focus)
@@ -210,13 +210,35 @@ func detailPanel(width, height int, m Model) string {
 		if entry.fullHash == "" {
 			text = entry.subject
 		}
-		text = ansi.Wrap(text, innerWidth, "")
+		if m.diffPath != "" {
+			text = m.diffText
+			if m.diffLoading {
+				text = "Loading diff…"
+			}
+			if m.diffErr != nil {
+				text = "diff: " + cleanText(m.diffErr.Error())
+			}
+			text = cleanText(m.diffPath) + "\n\n" + text
+		} else {
+			text = ansi.Wrap(text, innerWidth, "")
+		}
 		lines := strings.Split(text, "\n")
 		for _, line := range lines[:min(len(lines), innerHeight)] {
+			color := "#B0B0B0"
+			if m.diffPath != "" {
+				switch {
+				case strings.HasPrefix(line, "+"):
+					color = "#8FD49B"
+				case strings.HasPrefix(line, "-"):
+					color = "#F08080"
+				case strings.HasPrefix(line, "@@"):
+					color = "#38BDF8"
+				}
+			}
 			rows = append(rows, lipgloss.NewStyle().
-				Background(background).Foreground(lipgloss.Color("#B0B0B0")).
+				Background(background).Foreground(lipgloss.Color(color)).
 				Width(innerWidth).MaxWidth(innerWidth).Height(1).MaxHeight(1).
-				Render(line))
+				Render(ansi.Truncate(line, innerWidth, "…")))
 		}
 	}
 	return lipgloss.NewStyle().

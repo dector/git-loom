@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 
@@ -9,23 +10,42 @@ import (
 )
 
 type fileNode struct {
-	name, status string
-	children     map[string]*fileNode
+	name, path, status string
+	children           map[string]*fileNode
 }
 
-func fileTreeRows(files []fileChange) []string {
+type fileRow struct {
+	path, name, status string
+	depth, hidden      int
+	folder, collapsed  bool
+}
+
+func fileTreeRows(files []fileChange, collapsed map[string]bool) []fileRow {
 	root := &fileNode{children: make(map[string]*fileNode)}
 	for _, file := range files {
 		node := root
+		path := ""
 		for _, part := range strings.Split(file.path, "/") {
+			if path != "" {
+				path += "/"
+			}
+			path += part
 			if node.children[part] == nil {
-				node.children[part] = &fileNode{name: part, children: make(map[string]*fileNode)}
+				node.children[part] = &fileNode{name: part, path: path, children: make(map[string]*fileNode)}
 			}
 			node = node.children[part]
 		}
 		node.status = file.status
 	}
-	var rows []string
+	var descendants func(*fileNode) int
+	descendants = func(node *fileNode) int {
+		count := len(node.children)
+		for _, child := range node.children {
+			count += descendants(child)
+		}
+		return count
+	}
+	var rows []fileRow
 	var visit func(*fileNode, int)
 	visit = func(node *fileNode, depth int) {
 		children := make([]*fileNode, 0, len(node.children))
@@ -40,19 +60,28 @@ func fileTreeRows(files []fileChange) []string {
 			return a.name < b.name
 		})
 		for _, child := range children {
-			text := cleanText(child.name)
-			if len(child.children) > 0 {
-				text += "/"
+			folder := len(child.children) > 0
+			closed := folder && collapsed[child.path]
+			row := fileRow{path: child.path, name: child.name, status: child.status, depth: depth, folder: folder, collapsed: closed}
+			if closed {
+				row.hidden = descendants(child)
 			}
-			if child.status != "" {
-				text = child.status + " " + text
+			rows = append(rows, row)
+			if !closed {
+				visit(child, depth+1)
 			}
-			rows = append(rows, strings.Repeat("  ", depth)+text)
-			visit(child, depth+1)
 		}
 	}
 	visit(root, 0)
 	return rows
+}
+
+func field(text, color string, bold bool) string {
+	style := ansi.NewStyle().ForegroundColor(lipgloss.Color(color))
+	if bold {
+		style = style.Bold()
+	}
+	return style.String() + text + ansi.NewStyle().Normal().DefaultForegroundColor().String()
 }
 
 func filesPanel(width, height int, m Model) string {
@@ -60,25 +89,65 @@ func filesPanel(width, height int, m Model) string {
 		return ""
 	}
 	innerWidth, innerHeight := max(0, width-2), max(0, height-2)
-	rows := fileTreeRows(m.files)
+	rows := fileTreeRows(m.files, m.collapsed)
+	rendered := make([]string, 0, innerHeight)
+	line := func(text string, selected bool) string {
+		bg := background
+		if selected {
+			bg = lipgloss.Color("#303030")
+		}
+		return lipgloss.NewStyle().Background(bg).Foreground(lipgloss.Color("#B0B0B0")).
+			Width(innerWidth).MaxWidth(innerWidth).Height(1).MaxHeight(1).Render(ansi.Truncate(text, innerWidth, "…"))
+	}
+	message := ""
 	switch {
 	case m.filesLoading:
-		rows = []string{"Loading files…"}
+		message = "Loading files…"
 	case m.filesErr != nil:
-		rows = []string{"files: " + cleanText(m.filesErr.Error())}
+		message = "files: " + cleanText(m.filesErr.Error())
 	case len(rows) == 0:
-		rows = []string{"No changes"}
+		message = "No changes"
 	}
-	rendered := make([]string, 0, innerHeight)
-	for _, row := range rows[:min(len(rows), innerHeight)] {
-		rendered = append(rendered, lipgloss.NewStyle().Background(background).
-			Foreground(lipgloss.Color("#B0B0B0")).Width(innerWidth).MaxWidth(innerWidth).
-			Height(1).MaxHeight(1).Render(ansi.Truncate(row, innerWidth, "…")))
+	if message != "" && innerHeight > 0 {
+		rendered = append(rendered, line(message, false))
+	} else {
+		for i := m.fileOffset; i < len(rows) && len(rendered) < innerHeight; i++ {
+			row := rows[i]
+			selected := i == m.fileSelected
+			text := strings.Repeat("  ", row.depth)
+			if row.folder {
+				marker := "▾ "
+				if row.collapsed {
+					marker = "▸ "
+				}
+				text += field(marker+cleanText(row.name)+"/", "#38BDF8", selected)
+			} else {
+				color := "#B0B0B0"
+				switch row.status {
+				case "A":
+					color = "#8FD49B"
+				case "M":
+					color = "#FFC176"
+				case "D":
+					color = "#F08080"
+				}
+				text += field(row.status, color, selected) + " " + field(cleanText(row.name), "#B0B0B0", selected)
+			}
+			if row.collapsed {
+				count := fmt.Sprintf("(%d)", row.hidden)
+				if innerWidth >= len(count)+1 {
+					text = ansi.Truncate(text, innerWidth-len(count)-1, "…")
+					text += strings.Repeat(" ", max(1, innerWidth-ansi.StringWidth(text)-len(count))) + field(count, "#87929A", selected)
+				} else {
+					text = field(ansi.Truncate(count, innerWidth, ""), "#87929A", selected)
+				}
+			}
+			rendered = append(rendered, line(text, selected))
+		}
 	}
 	border := panelOutline(m.focus == focusFiles)
-	panel := lipgloss.NewStyle().Border(lipgloss.NormalBorder()).
-		BorderForeground(border).BorderBackground(background).Background(background).
-		Width(width).Height(height).Render(strings.Join(rendered, "\n"))
+	panel := lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(border).
+		BorderBackground(background).Background(background).Width(width).Height(height).Render(strings.Join(rendered, "\n"))
 	title := ansi.Truncate("──| Files |", innerWidth, "")
 	top := lipgloss.NewStyle().Foreground(border).Background(background).
 		Render("┌" + title + strings.Repeat("─", innerWidth-lipgloss.Width(title)) + "┐")
