@@ -76,7 +76,11 @@ func renderLayout(m Model) string {
 	case focusFiles:
 		help += " · Tab content · Enter fold · Esc log"
 	case focusDetails:
-		help += " · ^D/U half-page · ^F/B page · Tab/Esc back"
+		if m.previewFileList() {
+			help += " · Enter diff · Esc log"
+		} else {
+			help += " · ^D/U half-page · ^F/B page · Tab/Esc back"
+		}
 	}
 	if m.helpOpen {
 		help = "? / Esc close help · q quit"

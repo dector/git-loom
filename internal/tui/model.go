@@ -46,9 +46,11 @@ type Model struct {
 	filesErr                         error
 	filesRequestID                   uint64
 	fileSelected, fileOffset         int
+	previewSelected                  int
 	collapsed                        map[string]bool
 	diffPath, diffRevision, diffText string
 	diffLoading                      bool
+	diffRequested                    bool
 	diffErr                          error
 	diffRequestID                    uint64
 }
@@ -194,6 +196,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if revision != m.filesRevision || refreshFiles {
 			if revision != m.filesRevision {
 				m.fileSelected, m.fileOffset, m.collapsed = 0, 0, nil
+				m.previewSelected = 0
+				m.detailOffset = 0
+				m.diffPath = ""
 			}
 			m.filesRevision, m.filesLoading, m.filesErr = revision, true, nil
 			m.files = nil
@@ -209,6 +214,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.diffRequestID++
 	}
 	m.clampFilesViewport()
+	m.previewSelected = max(0, min(m.previewSelected, len(m.files)-1))
 	path := m.diffPath
 	if m.focus == focusLog {
 		path = ""
@@ -220,7 +226,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			path = rows[m.fileSelected].path
 		}
 	}
-	if path != m.diffPath || m.diffRevision != m.filesRevision || refreshFiles {
+	if path != m.diffPath || m.diffRevision != m.filesRevision || refreshFiles || m.diffRequested {
+		m.diffRequested = false
 		m.detailOffset = 0
 		m.diffPath, m.diffRevision = path, m.filesRevision
 		m.diffText, m.diffErr, m.diffLoading = "", nil, path != ""

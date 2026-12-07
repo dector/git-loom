@@ -22,6 +22,28 @@ func (m Model) detailLines(width int) []detailLine {
 	if width <= 0 || len(m.entries) == 0 {
 		return nil
 	}
+	if m.previewFileList() {
+		switch {
+		case m.filesLoading:
+			return []detailLine{{text: "Loading files…", color: "#87929A"}}
+		case m.filesErr != nil:
+			return []detailLine{{text: ansi.Truncate("files: "+cleanText(m.filesErr.Error()), width, "…"), color: "#87929A"}}
+		case len(m.files) == 0:
+			return []detailLine{{text: "No changes", color: "#87929A"}}
+		}
+		columns := statsColumns(m.files)
+		lines := make([]detailLine, 0, len(m.files))
+		for i, file := range m.files {
+			selected := i == m.previewSelected
+			marker, color := "  ", "#B0B0B0"
+			if selected {
+				marker, color = "› ", "#38BDF8"
+			}
+			text := field(marker, color, selected) + field(file.status, fileStatusColor(file.status), selected) + " " + field(cleanText(file.path), color, selected)
+			lines = append(lines, detailLine{text: withFileStats(text, file.stats, columns, width, selected), color: color, bold: selected})
+		}
+		return lines
+	}
 	entry := m.entries[m.selected]
 	text := entry.fullHash + "\n\n" + entry.message
 	if entry.fullHash == "" {
@@ -100,6 +122,14 @@ func (m *Model) clampDetailsViewport() {
 	if m.operationsOpen {
 		m.operationsOffset = max(0, min(m.operationsOffset, len(m.operationsLines(width))-visible))
 		return
+	}
+	if m.previewFileList() {
+		if m.previewSelected < m.detailOffset {
+			m.detailOffset = m.previewSelected
+		}
+		if m.previewSelected >= m.detailOffset+visible {
+			m.detailOffset = m.previewSelected - visible + 1
+		}
 	}
 	m.detailOffset = max(0, min(m.detailOffset, len(m.detailLines(width))-visible))
 }

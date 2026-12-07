@@ -72,6 +72,10 @@ func (m *Model) setFocus(focus panelFocus) {
 
 func (m *Model) openContent() {
 	m.contentOrigin = m.focus
+	if m.focus == focusLog {
+		m.diffPath = ""
+		m.detailOffset = 0
+	}
 	m.setFocus(focusDetails)
 }
 
@@ -138,7 +142,46 @@ func (m *Model) handleFilesKey(key string) {
 	}
 }
 
+func (m Model) previewFileList() bool {
+	return m.focus == focusDetails && m.contentOrigin == focusLog && m.diffPath == ""
+}
+
 func (m *Model) handleDetailsKey(key string) {
+	if m.previewFileList() {
+		delta, first := m.navigation(key)
+		m.previewSelected += delta
+		if first {
+			m.previewSelected = 0
+		}
+		page := max(1, m.height-4)
+		switch key {
+		case "ctrl+d":
+			m.previewSelected += max(1, page/2)
+		case "ctrl+u":
+			m.previewSelected -= max(1, page/2)
+		case "ctrl+f":
+			m.previewSelected += max(1, page-2)
+		case "ctrl+b":
+			m.previewSelected -= max(1, page-2)
+		case "enter":
+			if !m.filesLoading && m.filesErr == nil && m.previewSelected >= 0 && m.previewSelected < len(m.files) {
+				m.diffPath = m.files[m.previewSelected].path
+				m.diffRequested = true
+				m.detailOffset = 0
+			}
+		case "tab", "esc":
+			m.setFocus(focusLog)
+		}
+		return
+	}
+	if key == "esc" && m.contentOrigin == focusLog {
+		m.diffPath = ""
+		m.diffText, m.diffErr, m.diffLoading = "", nil, false
+		m.diffRequestID++
+		m.detailOffset = 0
+		m.pendingG = [3]bool{}
+		return
+	}
 	delta, first := m.navigation(key)
 	m.detailOffset += delta
 	if first {
@@ -174,6 +217,6 @@ func panelHelp(focus panelFocus) []string {
 	case focusFiles:
 		return append(help, "Tab: content", "Enter: open file / fold directory", "Ctrl+D/U: content half-page down/up", "Ctrl+F/B: content page down/up", "Esc: log")
 	default:
-		return append(help, "Ctrl+D/U: half-page down/up", "Ctrl+F/B: page down/up", "Tab, Esc: return to source panel")
+		return append(help, "Enter: open selected preview file", "Ctrl+D/U: half-page down/up", "Ctrl+F/B: page down/up", "Esc: close diff / return to source panel", "Tab: return to source panel")
 	}
 }
