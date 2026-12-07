@@ -59,6 +59,7 @@ type logEntry struct {
 	when                time.Time
 	graph, links        string
 	isHead, localOnly   bool
+	isBranchTip         bool
 }
 
 type batchMsg struct {
@@ -80,6 +81,7 @@ type history struct {
 	shallow     map[plumbing.Hash]bool
 	refs        map[plumbing.Hash][]string
 	remoteKnown map[plumbing.Hash]bool
+	branchTips  map[plumbing.Hash]bool
 	lanes       []plumbing.Hash
 	head        plumbing.Hash
 }
@@ -91,6 +93,7 @@ func (h *history) close() {
 func (h *history) init() error {
 	h.seen = make(map[plumbing.Hash]bool)
 	h.refs = make(map[plumbing.Hash][]string)
+	h.branchTips = make(map[plumbing.Hash]bool)
 	h.shallow = make(map[plumbing.Hash]bool)
 	boundaries, err := h.repo.Storer.Shallow()
 	if err != nil {
@@ -110,6 +113,7 @@ func (h *history) init() error {
 	defer branches.Close()
 	if err := branches.ForEach(func(ref *plumbing.Reference) error {
 		tips[ref.Hash()] = true
+		h.branchTips[ref.Hash()] = true
 		h.refs[ref.Hash()] = append(h.refs[ref.Hash()], cleanText(ref.Name().Short()))
 		return nil
 	}); err != nil {
@@ -157,6 +161,7 @@ func (h *history) readRemoteCommits() error {
 	var pending []plumbing.Hash
 	if err := refs.ForEach(func(ref *plumbing.Reference) error {
 		if ref.Name().IsRemote() && ref.Type() == plumbing.HashReference {
+			h.branchTips[ref.Hash()] = true
 			pending = append(pending, ref.Hash())
 		}
 		return nil
@@ -253,7 +258,7 @@ func (h *history) batch() batchMsg {
 			subject: cleanText(subject), when: commit.Committer.When,
 			fullHash: commit.Hash.String(), message: cleanMessage(commit.Message),
 			graph: graph, links: links, isHead: commit.Hash == h.head,
-			localOnly: !h.remoteKnown[commit.Hash],
+			localOnly: !h.remoteKnown[commit.Hash], isBranchTip: h.branchTips[commit.Hash],
 		})
 	}
 	return result

@@ -166,21 +166,32 @@ func commitPanel(width, height int, m Model) string {
 				reset := ansi.NewStyle().Normal().DefaultForegroundColor()
 				return style.String() + text + reset.String()
 			}
-			node := "⊙"
+			node := "○"
 			if entry.isHead {
 				node = "●"
+			} else if entry.isBranchTip {
+				node = "⊙"
 			}
+			nodeColor := "#38BDF8"
+			hashColor := "#FFC176"
+			subjectColor := "#B0B0B0"
+			ageColor := "#87929A"
 			if entry.localOnly {
-				node = "○"
+				nodeColor = "#7896AD"
+				hashColor = "#B39A78"
+				subjectColor = "#909090"
+				ageColor = "#707B83"
 				if entry.isHead {
-					node = "◐"
+					node = "◉"
+				} else if !entry.isBranchTip {
+					node = "◌"
 				}
 			}
 			graph := ""
 			for _, cell := range entry.graph {
 				switch cell {
 				case '*':
-					graph += span(node, "#38BDF8")
+					graph += span(node, nodeColor)
 				case '|':
 					graph += span("│", "#38BDF8")
 				default:
@@ -189,19 +200,19 @@ func commitPanel(width, height int, m Model) string {
 			}
 			text := ""
 			if entry.fullHash != "" {
-				text = graph + " " + span(entry.hash, "#FFC176")
+				text = graph + " " + span(entry.hash, hashColor)
 			}
 			if entry.refs != "" {
 				text += " " + span("("+entry.refs+")", "#8ED5FF")
 			}
-			text += " " + span(entry.subject, "#B0B0B0")
+			text += " " + span(entry.subject, subjectColor)
 			// Truncate ANSI-styled content without losing field colors or
 			// letting the subject displace the right-aligned timestamp.
 			age := relativeTime(now, entry.when)
 			if innerWidth >= 24 && entry.fullHash != "" {
 				textWidth := max(1, innerWidth-lipgloss.Width(age)-1)
 				text = ansi.Truncate(text, textWidth, "…")
-				text += strings.Repeat(" ", max(1, innerWidth-lipgloss.Width(text)-lipgloss.Width(age))) + span(age, "#87929A")
+				text += strings.Repeat(" ", max(1, innerWidth-lipgloss.Width(text)-lipgloss.Width(age))) + span(age, ageColor)
 			}
 			rows = append(rows, line(ansi.Truncate(text, innerWidth, "…"), i == m.selected))
 		}
