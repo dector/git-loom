@@ -78,8 +78,8 @@ func (m Model) detailLines(width int) []detailLine {
 	if m.diffPath == "" {
 		lines = append(lines, detailLine{color: "#B0B0B0"}, detailLine{text: "Files", color: "#38BDF8", bold: true})
 		switch {
-		case m.filesLoading:
-			// Leave the file list blank during the brief load.
+		case m.filesLoading && len(m.files) == 0:
+			// The initial load has no previous list to display.
 		case m.filesErr != nil:
 			lines = append(lines, detailLine{text: ansi.Truncate("files: "+cleanText(m.filesErr.Error()), width, "…"), color: "#87929A"})
 		case len(m.files) == 0:

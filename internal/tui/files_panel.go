@@ -107,7 +107,7 @@ type fileStatsColumns struct {
 func statsColumns(files []fileChange) fileStatsColumns {
 	columns := fileStatsColumns{added: 2, removed: 2}
 	for _, file := range files {
-		if file.stats.binary || file.stats.unavailable {
+		if file.stats.pending || file.stats.binary || file.stats.unavailable {
 			continue
 		}
 		columns.added = max(columns.added, len(fmt.Sprintf("+%d", file.stats.added)))
@@ -119,6 +119,8 @@ func statsColumns(files []fileChange) fileStatsColumns {
 func withFileStats(text string, stats fileStats, columns fileStatsColumns, width int, bold bool) string {
 	var counts string
 	switch {
+	case stats.pending:
+		return text
 	case stats.unavailable:
 		counts = field("unavailable", "#87929A", bold)
 	case stats.binary:
@@ -158,8 +160,8 @@ func filesPanel(width, height int, m Model) string {
 	}
 	message := ""
 	switch {
-	case m.filesLoading:
-		// Leave the panel blank during the brief load.
+	case m.filesLoading && len(rows) == 0:
+		// The initial load has no previous list to display.
 	case m.filesErr != nil:
 		message = "files: " + cleanText(m.filesErr.Error())
 	case len(rows) == 0:
@@ -167,7 +169,7 @@ func filesPanel(width, height int, m Model) string {
 	}
 	if message != "" && innerHeight > 0 {
 		rendered = append(rendered, line(message, false))
-	} else if !m.filesLoading {
+	} else {
 		for i := m.fileOffset; i < len(rows) && len(rendered) < innerHeight; i++ {
 			row := rows[i]
 			selected := i == m.fileSelected

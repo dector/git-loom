@@ -77,9 +77,24 @@ func (m Model) Init() tea.Cmd {
 func (m Model) loadFiles() tea.Cmd {
 	revision := m.entries[m.selected].fullHash
 	return func() tea.Msg {
-		result := readFiles(m.history.repo, revision)
+		result := readFileList(m.history.repo, revision)
 		result.requestID = m.filesRequestID
 		return result
+	}
+}
+
+func (m Model) loadFileStats() tea.Cmd {
+	repo, revision, requestID := m.history.repo, m.filesRevision, m.filesRequestID
+	paths := make([]string, len(m.files))
+	for i, file := range m.files {
+		paths[i] = file.path
+	}
+	return func() tea.Msg {
+		stats := make([]fileStats, len(paths))
+		for i, path := range paths {
+			stats[i] = readFileStats(repo, revision, path)
+		}
+		return fileStatsMsg{requestID: requestID, revision: revision, stats: stats}
 	}
 }
 
@@ -161,6 +176,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case filesMsg:
 		if msg.requestID == m.filesRequestID && msg.revision == m.filesRevision {
 			m.files, m.filesErr, m.filesLoading = msg.files, msg.err, false
+			if msg.err == nil && len(msg.files) > 0 {
+				commands = append(commands, m.loadFileStats())
+			}
+		}
+	case fileStatsMsg:
+		if msg.requestID == m.filesRequestID && msg.revision == m.filesRevision && len(msg.stats) == len(m.files) {
+			for i, stats := range msg.stats {
+				m.files[i].stats = stats
+			}
 		}
 	case batchMsg:
 		if msg.source != m.history {
@@ -203,7 +227,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.diffPath = ""
 			}
 			m.filesRevision, m.filesLoading, m.filesErr = revision, true, nil
-			m.files = nil
+			// Keep the previous list visible until its replacement arrives.
 			m.filesRequestID++
 			commands = append(commands, m.loadFiles())
 		}
@@ -224,7 +248,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.focus == focusFiles {
 		path = ""
 		rows := fileTreeRows(m.files, m.collapsed)
-		if m.fileSelected < len(rows) && !rows[m.fileSelected].folder {
+		if !m.filesLoading && m.fileSelected < len(rows) && !rows[m.fileSelected].folder {
 			path = rows[m.fileSelected].path
 		}
 	}

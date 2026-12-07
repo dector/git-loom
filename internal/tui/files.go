@@ -21,6 +21,7 @@ type fileChange struct {
 type fileStats struct {
 	added, removed      int
 	binary, unavailable bool
+	pending             bool
 }
 
 func readFileStats(repo *git.Repository, revision, path string) fileStats {
@@ -55,7 +56,23 @@ type filesMsg struct {
 	err       error
 }
 
+type fileStatsMsg struct {
+	requestID uint64
+	revision  string
+	stats     []fileStats
+}
+
 func readFiles(repo *git.Repository, revision string) filesMsg {
+	result := readFileList(repo, revision)
+	if result.err == nil {
+		for i := range result.files {
+			result.files[i].stats = readFileStats(repo, revision, result.files[i].path)
+		}
+	}
+	return result
+}
+
+func readFileList(repo *git.Repository, revision string) filesMsg {
 	result := filesMsg{revision: revision}
 	var err error
 	if revision == "" {
@@ -64,10 +81,8 @@ func readFiles(repo *git.Repository, revision string) filesMsg {
 		result.files, err = commitFiles(repo, revision)
 	}
 	result.err = err
-	if err == nil {
-		for i := range result.files {
-			result.files[i].stats = readFileStats(repo, revision, result.files[i].path)
-		}
+	for i := range result.files {
+		result.files[i].stats.pending = true
 	}
 	sort.Slice(result.files, func(i, j int) bool { return result.files[i].path < result.files[j].path })
 	return result
