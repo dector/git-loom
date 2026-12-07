@@ -24,12 +24,7 @@ type fileStats struct {
 	pending             bool
 }
 
-func readFileStats(repo *git.Repository, revision, path string) fileStats {
-	from, to, err := diffFiles(repo, revision, path)
-	if err != nil {
-		return fileStats{unavailable: true}
-	}
-	patch := makeFilePatch(from, to)
+func patchStats(patch filePatch) fileStats {
 	stats := fileStats{binary: patch.binary}
 	for _, chunk := range patch.chunks {
 		if chunk.Type() == fdiff.Equal {
@@ -53,6 +48,7 @@ type filesMsg struct {
 	requestID uint64
 	revision  string
 	files     []fileChange
+	processor *fileDiffProcessor
 	err       error
 }
 
@@ -65,8 +61,9 @@ type fileStatsMsg struct {
 func readFiles(repo *git.Repository, revision string) filesMsg {
 	result := readFileList(repo, revision)
 	if result.err == nil {
+		result.processor = newFileDiffProcessor(repo, revision, result.files)
 		for i := range result.files {
-			result.files[i].stats = readFileStats(repo, revision, result.files[i].path)
+			result.files[i].stats, _ = result.processor.process(result.files[i].path)
 		}
 	}
 	return result

@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"strings"
+	"sync"
 	"time"
 
 	git "github.com/go-git/go-git/v5"
@@ -66,15 +67,55 @@ func (p filePatch) IsBinary() bool                 { return p.binary }
 func (p filePatch) FilePatches() []fdiff.FilePatch { return []fdiff.FilePatch{p} }
 func (p filePatch) Message() string                { return "" }
 
-func readDiff(repo *git.Repository, revision, path string) diffMsg {
+// A processor belongs to one displayed file-list generation. Its entries are
+// fixed at construction, so concurrent stats/preview commands can share them.
+// Only that batch is retained; navigation and refresh replace the processor.
+// Keep the formatted result, not the source contents and diff chunks as well.
+type fileDiffProcessor struct {
+	repo     *git.Repository
+	revision string
+	files    map[string]*processedFileDiff
+}
+
+type processedFileDiff struct {
+	once    sync.Once
+	stats   fileStats
+	preview diffMsg
+}
+
+func newFileDiffProcessor(repo *git.Repository, revision string, files []fileChange) *fileDiffProcessor {
+	processor := &fileDiffProcessor{repo: repo, revision: revision, files: make(map[string]*processedFileDiff, len(files))}
+	for _, file := range files {
+		processor.files[file.path] = &processedFileDiff{}
+	}
+	return processor
+}
+
+func (p *fileDiffProcessor) process(path string) (fileStats, diffMsg) {
+	entry := p.files[path]
+	if entry == nil {
+		return fileStats{unavailable: true}, diffMsg{err: errors.New("file is not in the current file list")}
+	}
+	entry.once.Do(func() {
+		entry.stats, entry.preview = processFileDiff(p.repo, p.revision, path)
+	})
+	return entry.stats, entry.preview
+}
+
+func processFileDiff(repo *git.Repository, revision, path string) (fileStats, diffMsg) {
 	from, to, err := diffFiles(repo, revision, path)
 	if err != nil {
-		return diffMsg{err: err}
-	}
-	if from == nil && to == nil {
-		return diffMsg{text: "No changes"}
+		return fileStats{unavailable: true}, diffMsg{err: err}
 	}
 	patch := makeFilePatch(from, to)
+	stats := patchStats(patch)
+	if from == nil && to == nil {
+		return stats, diffMsg{text: "No changes"}
+	}
+	return stats, formatFilePatch(patch)
+}
+
+func formatFilePatch(patch filePatch) diffMsg {
 	var output strings.Builder
 	if err := fdiff.NewUnifiedEncoder(&output, 3).Encode(patch); err != nil {
 		return diffMsg{err: err}

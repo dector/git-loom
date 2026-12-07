@@ -47,6 +47,7 @@ type Model struct {
 	filesLoading                     bool
 	filesErr                         error
 	filesRequestID                   uint64
+	fileDiffs                        *fileDiffProcessor
 	fileSelected, fileOffset         int
 	previewSelected                  int
 	collapsed                        map[string]bool
@@ -76,15 +77,16 @@ func (m Model) Init() tea.Cmd {
 
 func (m Model) loadFiles() tea.Cmd {
 	revision := m.entries[m.selected].fullHash
+	repo, requestID := m.history.repo, m.filesRequestID
 	return func() tea.Msg {
-		result := readFileList(m.history.repo, revision)
-		result.requestID = m.filesRequestID
+		result := readFileList(repo, revision)
+		result.requestID = requestID
 		return result
 	}
 }
 
 func (m Model) loadFileStats() tea.Cmd {
-	repo, revision, requestID := m.history.repo, m.filesRevision, m.filesRequestID
+	processor, revision, requestID := m.fileDiffs, m.filesRevision, m.filesRequestID
 	paths := make([]string, len(m.files))
 	for i, file := range m.files {
 		paths[i] = file.path
@@ -92,7 +94,7 @@ func (m Model) loadFileStats() tea.Cmd {
 	return func() tea.Msg {
 		stats := make([]fileStats, len(paths))
 		for i, path := range paths {
-			stats[i] = readFileStats(repo, revision, path)
+			stats[i], _ = processor.process(path)
 		}
 		return fileStatsMsg{requestID: requestID, revision: revision, stats: stats}
 	}
@@ -108,6 +110,7 @@ func (m Model) loadBatch() tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	refreshFiles := false
+	var workingSnapshot *filesMsg
 	wasBusy := m.upstreamLoading || m.gitRunning
 	var commands []tea.Cmd
 	switch msg := msg.(type) {
@@ -158,6 +161,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.repository = cleanText(compactPath(msg.repository.name))
 		m.revision = cleanText(msg.repository.revision)
 		m.replaceEntries(msg.batch.entries, msg.working)
+		workingSnapshot = &msg.working
 		m.loading, m.done, m.loadErr = false, msg.batch.done, msg.batch.err
 		refreshFiles = true
 	case workingMsg:
@@ -167,6 +171,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				entries = entries[1:]
 			}
 			m.replaceEntries(entries, msg.filesMsg)
+			workingSnapshot = &msg.filesMsg
 			refreshFiles = true
 		}
 	case diffMsg:
@@ -176,8 +181,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case filesMsg:
 		if msg.requestID == m.filesRequestID && msg.revision == m.filesRevision {
 			m.files, m.filesErr, m.filesLoading = msg.files, msg.err, false
-			if msg.err == nil && len(msg.files) > 0 {
-				commands = append(commands, m.loadFileStats())
+			m.diffRequested = true
+			if msg.err == nil {
+				m.fileDiffs = msg.processor
+				if m.fileDiffs == nil {
+					m.fileDiffs = newFileDiffProcessor(m.history.repo, msg.revision, msg.files)
+					if len(msg.files) > 0 {
+						commands = append(commands, m.loadFileStats())
+					}
+				}
 			}
 		}
 	case fileStatsMsg:
@@ -229,10 +241,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.filesRevision, m.filesLoading, m.filesErr = revision, true, nil
 			// Keep the previous list visible until its replacement arrives.
 			m.filesRequestID++
-			commands = append(commands, m.loadFiles())
+			m.fileDiffs = nil
+			m.diffRequested = true
+			if revision == "" && workingSnapshot != nil {
+				// Reuse the working totals snapshot, including its processed diffs.
+				// The command owns its slice; later UI stats updates cannot race it.
+				result := *workingSnapshot
+				result.files = append([]fileChange(nil), result.files...)
+				result.requestID = m.filesRequestID
+				commands = append(commands, func() tea.Msg { return result })
+			} else {
+				commands = append(commands, m.loadFiles())
+			}
 		}
 	} else {
 		m.filesRequestID++
+		m.fileDiffs = nil
 		m.files, m.filesErr, m.filesLoading = nil, nil, false
 		m.filesRevision = ""
 		m.diffPath = ""
@@ -252,13 +276,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			path = rows[m.fileSelected].path
 		}
 	}
+	if !m.filesLoading && (m.fileDiffs == nil || m.fileDiffs.files[path] == nil) {
+		path = ""
+	}
 	if path != m.diffPath || m.diffRevision != m.filesRevision || refreshFiles || m.diffRequested {
 		m.diffRequested = false
 		m.detailOffset = 0
 		m.diffPath, m.diffRevision = path, m.filesRevision
-		m.diffText, m.diffErr, m.diffLoading = "", nil, path != ""
+		m.diffText, m.diffErr, m.diffLoading = "", nil, path != "" && !m.filesLoading
 		m.diffRequestID++
-		if path != "" {
+		if m.diffLoading {
 			commands = append(commands, m.loadDiff())
 		}
 	}
@@ -280,9 +307,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) loadDiff() tea.Cmd {
+	processor, path, requestID := m.fileDiffs, m.diffPath, m.diffRequestID
 	return func() tea.Msg {
-		result := readDiff(m.history.repo, m.diffRevision, m.diffPath)
-		result.requestID = m.diffRequestID
+		_, result := processor.process(path)
+		result.requestID = requestID
 		return result
 	}
 }
