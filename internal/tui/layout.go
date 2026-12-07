@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"image/color"
 	"strings"
 	"time"
 
@@ -41,9 +40,9 @@ func renderLayout(m Model) string {
 	case len(m.entries) > 0:
 		status = fmt.Sprintf("%d/%d", m.selected+1, len(m.entries))
 	}
-	bottom := renderBar(width, "j/k move", status)
+	bottom := renderBar(width, "j/k move · J/K ±5 · gg first", status)
 	left := commitPanel(leftWidth, bodyHeight, m)
-	right := emptyPanel(rightWidth, bodyHeight, outline)
+	right := detailPanel(rightWidth, bodyHeight, m)
 	gap := lipgloss.NewStyle().Background(background).Width(1).Height(bodyHeight).Render("")
 	body := lipgloss.JoinHorizontal(lipgloss.Top, left, gap, right)
 	content := lipgloss.JoinVertical(lipgloss.Left, top, body, bottom)
@@ -76,9 +75,12 @@ func renderBar(width int, left, right string) string {
 func commitPanel(width, height int, m Model) string {
 	innerWidth, innerHeight := max(0, width-2), max(0, height-2)
 	var rows []string
-	line := func(text string) string {
-		return lipgloss.NewStyle().Background(background).
-			Width(innerWidth).MaxWidth(innerWidth).Height(1).MaxHeight(1).Render(text)
+	line := func(text string, selected bool) string {
+		style := lipgloss.NewStyle().Background(background)
+		if selected {
+			style = style.Background(lipgloss.Color("#303030"))
+		}
+		return style.Width(innerWidth).MaxWidth(innerWidth).Height(1).MaxHeight(1).Render(text)
 	}
 	if innerWidth > 0 && innerHeight > 0 {
 		if len(m.entries) == 0 {
@@ -88,7 +90,7 @@ func commitPanel(width, height int, m Model) string {
 			} else if m.loadErr != nil {
 				message = "Unable to load commits"
 			}
-			rows = append(rows, line(lipgloss.NewStyle().Foreground(lipgloss.Color("#87929A")).Background(background).Render(message)))
+			rows = append(rows, line(lipgloss.NewStyle().Foreground(lipgloss.Color("#87929A")).Background(background).Render(message), false))
 		}
 		now := time.Now()
 		for i := m.offset; i < len(m.entries) && len(rows) < innerHeight; i++ {
@@ -120,7 +122,13 @@ func commitPanel(width, height int, m Model) string {
 				text = ansi.Truncate(text, textWidth, "…")
 				text += strings.Repeat(" ", max(1, innerWidth-lipgloss.Width(text)-lipgloss.Width(age))) + span(age, "#87929A")
 			}
-			rows = append(rows, line(ansi.Truncate(text, innerWidth, "…")))
+			rows = append(rows, line(ansi.Truncate(text, innerWidth, "…"), i == m.selected))
+		}
+		if m.done && m.loadErr == nil && len(m.entries) > 0 && len(rows) < innerHeight {
+			label := ansi.Truncate("--- end ---", innerWidth, "")
+			label = strings.Repeat(" ", max(0, (innerWidth-lipgloss.Width(label))/2)) + label
+			muted := ansi.NewStyle().ForegroundColor(lipgloss.Color("#87929A"))
+			rows = append(rows, line(muted.String()+label+ansi.NewStyle().DefaultForegroundColor().String(), false))
 		}
 	}
 	panel := lipgloss.NewStyle().
@@ -160,13 +168,26 @@ func relativeTime(now, then time.Time) string {
 }
 
 // Panel dimensions include the border.
-func emptyPanel(width, height int, border color.Color) string {
+func detailPanel(width, height int, m Model) string {
+	innerWidth, innerHeight := max(0, width-2), max(0, height-2)
+	var rows []string
+	if innerWidth > 0 && innerHeight > 0 && len(m.entries) > 0 {
+		entry := m.entries[m.selected]
+		text := ansi.Wrap(entry.fullHash+"\n\n"+entry.message, innerWidth, "")
+		lines := strings.Split(text, "\n")
+		for _, line := range lines[:min(len(lines), innerHeight)] {
+			rows = append(rows, lipgloss.NewStyle().
+				Background(background).Foreground(lipgloss.Color("#B0B0B0")).
+				Width(innerWidth).MaxWidth(innerWidth).Height(1).MaxHeight(1).
+				Render(line))
+		}
+	}
 	return lipgloss.NewStyle().
 		Border(lipgloss.NormalBorder()).
-		BorderForeground(border).
+		BorderForeground(outline).
 		BorderBackground(background).
 		Background(background).
 		Width(width).
 		Height(height).
-		Render("")
+		Render(strings.Join(rows, "\n"))
 }

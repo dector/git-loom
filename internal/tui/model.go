@@ -8,6 +8,7 @@ type Model struct {
 	history              *history
 	entries              []logEntry
 	selected, offset     int
+	pendingG             bool
 	loading, done        bool
 	loadErr              error
 }
@@ -40,13 +41,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.entries = append(m.entries, msg.entries...)
 		m.loading, m.done, m.loadErr = false, msg.done, msg.err
 	case tea.KeyPressMsg:
-		switch msg.String() {
+		key := msg.String()
+		if key == "g" {
+			if m.pendingG {
+				m.selected = 0
+			}
+			m.pendingG = !m.pendingG
+		} else {
+			m.pendingG = false
+		}
+		switch key {
 		case "q", "ctrl+c":
 			return m, tea.Sequence(func() tea.Msg { m.history.close(); return nil }, tea.Quit)
 		case "j", "down":
 			m.selected++
 		case "k", "up":
 			m.selected--
+		case "J", "shift+j", "shift+J":
+			m.selected += 5
+		case "K", "shift+k", "shift+K":
+			m.selected -= 5
 		}
 	}
 	m.clampViewport()
@@ -66,12 +80,21 @@ func (m Model) visibleEntries() int {
 func (m *Model) clampViewport() {
 	m.selected = max(0, min(m.selected, len(m.entries)-1))
 	visible := m.visibleEntries()
-	m.offset = max(0, min(m.offset, len(m.entries)-visible))
+	rows := len(m.entries)
+	showEnd := m.done && m.loadErr == nil && rows > 0
+	if showEnd {
+		rows++
+	}
+	m.offset = max(0, min(m.offset, rows-visible))
 	if m.selected < m.offset {
 		m.offset = m.selected
 	}
 	if m.selected >= m.offset+visible {
 		m.offset = m.selected - visible + 1
+	}
+	// Keep the end label visible beside the final selection, when both fit.
+	if showEnd && m.selected == len(m.entries)-1 && visible > 1 {
+		m.offset = max(m.offset, rows-visible)
 	}
 }
 

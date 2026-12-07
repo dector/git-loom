@@ -52,6 +52,7 @@ func readRepository() (repository, error) {
 
 type logEntry struct {
 	hash, refs, subject string
+	fullHash, message   string
 	when                time.Time
 	graph, links        string
 	isHead              bool
@@ -204,6 +205,7 @@ func (h *history) batch() batchMsg {
 		result.entries = append(result.entries, logEntry{
 			hash: commit.Hash.String()[:6], refs: strings.Join(h.refs[commit.Hash], ", "),
 			subject: cleanText(subject), when: commit.Committer.When,
+			fullHash: commit.Hash.String(), message: cleanMessage(commit.Message),
 			graph: graph, links: links, isHead: commit.Hash == h.head,
 		})
 	}
@@ -306,6 +308,15 @@ func (q *commitQueue) Pop() any {
 	(*q)[last] = nil
 	*q = (*q)[:last]
 	return v
+}
+
+// Preserve message paragraphs, but sanitize each line before terminal rendering.
+func cleanMessage(message string) string {
+	lines := strings.Split(strings.ReplaceAll(message, "\r\n", "\n"), "\n")
+	for i := range lines {
+		lines[i] = cleanText(lines[i])
+	}
+	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
 }
 
 // Repository-controlled text must not introduce terminal escapes or extra rows.
