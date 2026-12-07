@@ -163,10 +163,24 @@ func commitPanel(width, height int, m Model) string {
 			if entry.isHead {
 				node = "●"
 			}
-			graph := strings.NewReplacer("*", node, "|", "│").Replace(entry.graph)
+			nodeColor := "#38BDF8"
+			if entry.localOnly {
+				nodeColor = "#A5DCFF"
+			}
+			graph := ""
+			for _, cell := range entry.graph {
+				switch cell {
+				case '*':
+					graph += span(node, nodeColor)
+				case '|':
+					graph += span("│", "#38BDF8")
+				default:
+					graph += span(string(cell), "#38BDF8")
+				}
+			}
 			text := ""
 			if entry.fullHash != "" {
-				text = span(graph, "#38BDF8") + " " + span(entry.hash, "#FFC176")
+				text = graph + " " + span(entry.hash, "#FFC176")
 			}
 			if entry.refs != "" {
 				text += " " + span("("+entry.refs+")", "#8ED5FF")

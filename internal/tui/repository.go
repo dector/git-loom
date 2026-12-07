@@ -58,7 +58,7 @@ type logEntry struct {
 	fullHash, message   string
 	when                time.Time
 	graph, links        string
-	isHead              bool
+	isHead, localOnly   bool
 }
 
 type batchMsg struct {
@@ -78,6 +78,7 @@ type history struct {
 	seen        map[plumbing.Hash]bool
 	shallow     map[plumbing.Hash]bool
 	refs        map[plumbing.Hash][]string
+	remoteKnown map[plumbing.Hash]bool
 	lanes       []plumbing.Hash
 	head        plumbing.Hash
 }
@@ -96,6 +97,9 @@ func (h *history) init() error {
 	}
 	for _, hash := range boundaries {
 		h.shallow[hash] = true
+	}
+	if err := h.readRemoteCommits(); err != nil {
+		return err
 	}
 	tips := make(map[plumbing.Hash]bool)
 	branches, err := h.repo.Branches()
@@ -138,6 +142,44 @@ func (h *history) init() error {
 		sort.Strings(h.refs[hash])
 	}
 	h.initialized = true
+	return nil
+}
+
+// Remote-tracking refs are a local snapshot; this never contacts a remote.
+func (h *history) readRemoteCommits() error {
+	h.remoteKnown = make(map[plumbing.Hash]bool)
+	refs, err := h.repo.References()
+	if err != nil {
+		return err
+	}
+	defer refs.Close()
+	var pending []plumbing.Hash
+	if err := refs.ForEach(func(ref *plumbing.Reference) error {
+		if ref.Name().IsRemote() && ref.Type() == plumbing.HashReference {
+			pending = append(pending, ref.Hash())
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	for len(pending) > 0 {
+		if h.closed.Load() {
+			return nil
+		}
+		hash := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if h.remoteKnown[hash] {
+			continue
+		}
+		commit, err := h.repo.CommitObject(hash)
+		if err != nil {
+			return fmt.Errorf("read cached remote commit: %w", err)
+		}
+		h.remoteKnown[hash] = true
+		if !h.shallow[hash] {
+			pending = append(pending, commit.ParentHashes...)
+		}
+	}
 	return nil
 }
 
@@ -210,6 +252,7 @@ func (h *history) batch() batchMsg {
 			subject: cleanText(subject), when: commit.Committer.When,
 			fullHash: commit.Hash.String(), message: cleanMessage(commit.Message),
 			graph: graph, links: links, isHead: commit.Hash == h.head,
+			localOnly: !h.remoteKnown[commit.Hash],
 		})
 	}
 	return result
