@@ -12,12 +12,14 @@ import (
 type fileNode struct {
 	name, path, status string
 	children           map[string]*fileNode
+	stats              fileStats
 }
 
 type fileRow struct {
 	path, name, status string
 	depth, hidden      int
 	folder, collapsed  bool
+	stats              fileStats
 }
 
 func fileTreeRows(files []fileChange, collapsed map[string]bool) []fileRow {
@@ -36,6 +38,7 @@ func fileTreeRows(files []fileChange, collapsed map[string]bool) []fileRow {
 			node = node.children[part]
 		}
 		node.status = file.status
+		node.stats = file.stats
 	}
 	var descendants func(*fileNode) int
 	descendants = func(node *fileNode) int {
@@ -62,7 +65,7 @@ func fileTreeRows(files []fileChange, collapsed map[string]bool) []fileRow {
 		for _, child := range children {
 			folder := len(child.children) > 0
 			closed := folder && collapsed[child.path]
-			row := fileRow{path: child.path, name: child.name, status: child.status, depth: depth, folder: folder, collapsed: closed}
+			row := fileRow{path: child.path, name: child.name, status: child.status, depth: depth, folder: folder, collapsed: closed, stats: child.stats}
 			if closed {
 				row.hidden = descendants(child)
 			}
@@ -84,6 +87,39 @@ func field(text, color string, bold bool) string {
 	return style.String() + text + ansi.NewStyle().Normal().DefaultForegroundColor().String()
 }
 
+func fileStatusColor(status string) string {
+	switch status {
+	case "A":
+		return "#8FD49B"
+	case "M":
+		return "#FFC176"
+	case "D":
+		return "#F08080"
+	default:
+		return "#B0B0B0"
+	}
+}
+
+func withFileStats(text string, stats fileStats, width int, bold bool) string {
+	var counts string
+	switch {
+	case stats.unavailable:
+		counts = field("unavailable", "#87929A", bold)
+	case stats.binary:
+		counts = field("binary", "#87929A", bold)
+	default:
+		counts = field(fmt.Sprintf("+%d", stats.added), "#8FD49B", bold) + " " +
+			field(fmt.Sprintf("-%d", stats.removed), "#F08080", bold)
+	}
+	countWidth := ansi.StringWidth(counts)
+	// Keep the file identifiable when the panel cannot fit both columns.
+	if width < countWidth+4 {
+		return ansi.Truncate(text, width, "…")
+	}
+	text = ansi.Truncate(text, width-countWidth-1, "…")
+	return text + strings.Repeat(" ", max(1, width-ansi.StringWidth(text)-countWidth)) + counts
+}
+
 func filesPanel(width, height int, m Model) string {
 	if height < 2 {
 		return ""
@@ -91,12 +127,8 @@ func filesPanel(width, height int, m Model) string {
 	innerWidth, innerHeight := max(0, width-2), max(0, height-2)
 	rows := fileTreeRows(m.files, m.collapsed)
 	rendered := make([]string, 0, innerHeight)
-	line := func(text string, selected bool) string {
-		bg := background
-		if selected {
-			bg = lipgloss.Color("#303030")
-		}
-		return lipgloss.NewStyle().Background(bg).Foreground(lipgloss.Color("#B0B0B0")).
+	line := func(text string) string {
+		return lipgloss.NewStyle().Background(background).Foreground(lipgloss.Color("#B0B0B0")).
 			Width(innerWidth).MaxWidth(innerWidth).Height(1).MaxHeight(1).Render(ansi.Truncate(text, innerWidth, "…"))
 	}
 	message := ""
@@ -109,7 +141,7 @@ func filesPanel(width, height int, m Model) string {
 		message = "No changes"
 	}
 	if message != "" && innerHeight > 0 {
-		rendered = append(rendered, line(message, false))
+		rendered = append(rendered, line(message))
 	} else {
 		for i := m.fileOffset; i < len(rows) && len(rendered) < innerHeight; i++ {
 			row := rows[i]
@@ -122,16 +154,8 @@ func filesPanel(width, height int, m Model) string {
 				}
 				text += field(marker+cleanText(row.name)+"/", "#38BDF8", selected)
 			} else {
-				color := "#B0B0B0"
-				switch row.status {
-				case "A":
-					color = "#8FD49B"
-				case "M":
-					color = "#FFC176"
-				case "D":
-					color = "#F08080"
-				}
-				text += field(row.status, color, selected) + " " + field(cleanText(row.name), "#B0B0B0", selected)
+				text += field(row.status, fileStatusColor(row.status), selected) + " " + field(cleanText(row.name), "#B0B0B0", selected)
+				text = withFileStats(text, row.stats, innerWidth, selected)
 			}
 			if row.collapsed {
 				count := fmt.Sprintf("(%d)", row.hidden)
@@ -142,7 +166,7 @@ func filesPanel(width, height int, m Model) string {
 					text = field(ansi.Truncate(count, innerWidth, ""), "#87929A", selected)
 				}
 			}
-			rendered = append(rendered, line(text, selected))
+			rendered = append(rendered, line(text))
 		}
 	}
 	border := panelOutline(m.focus == focusFiles)

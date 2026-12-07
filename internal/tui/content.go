@@ -60,6 +60,22 @@ func (m Model) detailLines(width int) []detailLine {
 			lines = append(lines, detailLine{text: part, color: color, continuation: i > 0})
 		}
 	}
+	if m.diffPath == "" {
+		lines = append(lines, detailLine{color: "#B0B0B0"}, detailLine{text: "Files", color: "#B0B0B0"})
+		switch {
+		case m.filesLoading:
+			lines = append(lines, detailLine{text: "Loading files…", color: "#87929A"})
+		case m.filesErr != nil:
+			lines = append(lines, detailLine{text: ansi.Truncate("files: "+cleanText(m.filesErr.Error()), width, "…"), color: "#87929A"})
+		case len(m.files) == 0:
+			lines = append(lines, detailLine{text: "No changes", color: "#87929A"})
+		default:
+			for _, file := range m.files {
+				text := field(file.status, fileStatusColor(file.status), false) + " " + field(cleanText(file.path), "#B0B0B0", false)
+				lines = append(lines, detailLine{text: withFileStats(text, file.stats, width, false), color: "#B0B0B0"})
+			}
+		}
+	}
 	return lines
 }
 

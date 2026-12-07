@@ -74,6 +74,19 @@ func readDiff(repo *git.Repository, revision, path string) diffMsg {
 	if from == nil && to == nil {
 		return diffMsg{text: "No changes"}
 	}
+	patch := makeFilePatch(from, to)
+	var output strings.Builder
+	if err := fdiff.NewUnifiedEncoder(&output, 3).Encode(patch); err != nil {
+		return diffMsg{err: err}
+	}
+	text := cleanMessage(output.String())
+	if text == "" {
+		text = "No changes"
+	}
+	return diffMsg{text: text}
+}
+
+func makeFilePatch(from, to *diffFile) filePatch {
 	patch := filePatch{from: from, to: to}
 	oldText, newText := "", ""
 	if from != nil {
@@ -95,15 +108,7 @@ func readDiff(repo *git.Repository, revision, path string) diffMsg {
 			patch.chunks = append(patch.chunks, diffChunk{text: change.Text, op: op})
 		}
 	}
-	var output strings.Builder
-	if err := fdiff.NewUnifiedEncoder(&output, 3).Encode(patch); err != nil {
-		return diffMsg{err: err}
-	}
-	text := cleanMessage(output.String())
-	if text == "" {
-		text = "No changes"
-	}
-	return diffMsg{text: text}
+	return patch
 }
 
 func diffFiles(repo *git.Repository, revision, path string) (*diffFile, *diffFile, error) {

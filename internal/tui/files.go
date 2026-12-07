@@ -4,14 +4,50 @@ import (
 	"errors"
 	"io/fs"
 	"sort"
+	"strings"
 
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
+	fdiff "github.com/go-git/go-git/v5/plumbing/format/diff"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/utils/merkletrie"
 )
 
-type fileChange struct{ path, status string }
+type fileChange struct {
+	path, status string
+	stats        fileStats
+}
+
+type fileStats struct {
+	added, removed      int
+	binary, unavailable bool
+}
+
+func readFileStats(repo *git.Repository, revision, path string) fileStats {
+	from, to, err := diffFiles(repo, revision, path)
+	if err != nil {
+		return fileStats{unavailable: true}
+	}
+	patch := makeFilePatch(from, to)
+	stats := fileStats{binary: patch.binary}
+	for _, chunk := range patch.chunks {
+		if chunk.Type() == fdiff.Equal {
+			continue
+		}
+		text := chunk.Content()
+		lines := strings.Count(text, "\n")
+		if text != "" && !strings.HasSuffix(text, "\n") {
+			lines++
+		}
+		if chunk.Type() == fdiff.Add {
+			stats.added += lines
+		} else {
+			stats.removed += lines
+		}
+	}
+	return stats
+}
+
 type filesMsg struct {
 	requestID uint64
 	revision  string
@@ -28,6 +64,11 @@ func readFiles(repo *git.Repository, revision string) filesMsg {
 		result.files, err = commitFiles(repo, revision)
 	}
 	result.err = err
+	if err == nil {
+		for i := range result.files {
+			result.files[i].stats = readFileStats(repo, revision, result.files[i].path)
+		}
+	}
 	sort.Slice(result.files, func(i, j int) bool { return result.files[i].path < result.files[j].path })
 	return result
 }
