@@ -16,8 +16,10 @@ type Model struct {
 	history                          *history
 	entries                          []logEntry
 	selected, offset                 int
-	pendingG                         bool
-	focus                            panelFocus
+	pendingG                         [3]bool
+	focus, contentOrigin             panelFocus
+	helpOpen                         bool
+	detailOffset                     int
 	loading, done                    bool
 	loadErr                          error
 	files                            []fileChange
@@ -82,70 +84,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.entries = append(m.entries, msg.entries...)
 		m.loading, m.done, m.loadErr = false, msg.done, msg.err
 	case tea.KeyPressMsg:
-		key := msg.String()
-		if key == "g" && (m.focus == focusLog || m.focus == focusFiles) {
-			if m.pendingG {
-				if m.focus == focusLog {
-					m.selected = 0
-				} else {
-					m.fileSelected = 0
-				}
-			}
-			m.pendingG = !m.pendingG
-		} else {
-			m.pendingG = false
-		}
-		switch key {
-		case "q", "ctrl+c":
+		var quit bool
+		refreshFiles, quit = m.handleKey(msg.String())
+		if quit {
 			return m, tea.Sequence(func() tea.Msg { m.history.close(); return nil }, tea.Quit)
-		case "tab":
-			m.focus = (m.focus + 1) % 3
-			refreshFiles = m.focus == focusFiles && m.selected == 0
-		case "shift+tab":
-			m.focus = (m.focus + 2) % 3
-			refreshFiles = m.focus == focusFiles && m.selected == 0
-		case "enter":
-			if m.focus == focusLog {
-				m.focus = focusFiles
-				refreshFiles = m.selected == 0
-			} else if m.focus == focusFiles {
-				rows := fileTreeRows(m.files, m.collapsed)
-				if m.fileSelected < len(rows) && rows[m.fileSelected].folder {
-					if m.collapsed == nil {
-						m.collapsed = make(map[string]bool)
-					}
-					path := rows[m.fileSelected].path
-					m.collapsed[path] = !m.collapsed[path]
-				}
-			}
-		case "esc":
-			if m.focus == focusFiles {
-				m.focus = focusLog
-			}
-		default:
-			if m.focus == focusFiles {
-				switch key {
-				case "j", "down":
-					m.fileSelected++
-				case "k", "up":
-					m.fileSelected--
-				case "J", "shift+j", "shift+J":
-					m.fileSelected += 5
-				case "K", "shift+k", "shift+K":
-					m.fileSelected -= 5
-				}
-			} else if m.focus == focusLog {
-				switch key {
-				case "j", "down":
-					m.selected++
-				case "k", "up":
-					m.selected--
-				case "J", "shift+j", "shift+J":
-					m.selected += 5
-				case "K", "shift+k", "shift+K":
-					m.selected -= 5
-				}
-			}
 		}
 	}
 	m.clampViewport()
@@ -174,6 +116,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if path != m.diffPath || m.diffRevision != m.filesRevision || refreshFiles {
+		m.detailOffset = 0
 		m.diffPath, m.diffRevision = path, m.filesRevision
 		m.diffText, m.diffErr, m.diffLoading = "", nil, path != ""
 		m.diffRequestID++
@@ -187,6 +130,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loading = true
 		commands = append(commands, m.loadBatch())
 	}
+	m.clampDetailsViewport()
 	return m, tea.Batch(commands...)
 }
 

@@ -41,17 +41,26 @@ func renderLayout(m Model) string {
 	case len(m.entries) > 0:
 		status = fmt.Sprintf("%d/%d", m.selected+1, len(m.entries))
 	}
-	help := "Tab focus"
-	if m.focus == focusLog {
-		help += " · j/k move · J/K ±5 · gg first · Enter files"
-	} else if m.focus == focusFiles {
-		help += " · j/k move · J/K ±5 · gg first · Enter fold · Esc log"
+	help := "? help · j/k move · J/K ±5 · gg first"
+	switch m.focus {
+	case focusLog:
+		help += " · Tab content · Enter files"
+	case focusFiles:
+		help += " · Tab content · Enter fold · Esc log"
+	case focusDetails:
+		help += " · ^D/U half-page · ^F/B page · Tab/Esc back"
+	}
+	if m.helpOpen {
+		help = "? / Esc close help · q quit"
 	}
 	bottom := renderBar(width, help, status)
 	logHeight, filesHeight := leftPanelHeights(bodyHeight, m.focus)
 	left := lipgloss.JoinVertical(lipgloss.Left,
 		commitPanel(leftWidth, logHeight, m), filesPanel(leftWidth, filesHeight, m))
 	right := detailPanel(rightWidth, bodyHeight, m)
+	if m.helpOpen {
+		right = helpPanel(rightWidth, bodyHeight, m.focus)
+	}
 	gap := lipgloss.NewStyle().Background(background).Width(1).Height(bodyHeight).Render("")
 	body := lipgloss.JoinHorizontal(lipgloss.Top, left, gap, right)
 	content := lipgloss.JoinVertical(lipgloss.Left, top, body, bottom)
@@ -204,26 +213,10 @@ func relativeTime(now, then time.Time) string {
 func detailPanel(width, height int, m Model) string {
 	innerWidth, innerHeight := max(0, width-2), max(0, height-2)
 	var rows []string
-	if innerWidth > 0 && innerHeight > 0 && len(m.entries) > 0 {
-		entry := m.entries[m.selected]
-		text := entry.fullHash + "\n\n" + entry.message
-		if entry.fullHash == "" {
-			text = entry.subject
-		}
-		if m.diffPath != "" {
-			text = m.diffText
-			if m.diffLoading {
-				text = "Loading diff…"
-			}
-			if m.diffErr != nil {
-				text = "diff: " + cleanText(m.diffErr.Error())
-			}
-			text = cleanText(m.diffPath) + "\n\n" + text
-		} else {
-			text = ansi.Wrap(text, innerWidth, "")
-		}
-		lines := strings.Split(text, "\n")
-		for _, line := range lines[:min(len(lines), innerHeight)] {
+	if innerWidth > 0 && innerHeight > 0 {
+		lines := m.detailLines(innerWidth)
+		start := min(m.detailOffset, len(lines))
+		for _, line := range lines[start:min(len(lines), start+innerHeight)] {
 			color := "#B0B0B0"
 			if m.diffPath != "" {
 				switch {

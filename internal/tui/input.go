@@ -1,0 +1,130 @@
+package tui
+
+// Global shortcuts are resolved before modal and panel-local input.
+func (m *Model) handleKey(key string) (refreshFiles, quit bool) {
+	switch key {
+	case "q", "ctrl+c":
+		return false, true
+	case "?":
+		m.helpOpen = !m.helpOpen
+		m.pendingG = [3]bool{}
+		return false, false
+	}
+	if m.helpOpen {
+		if key == "esc" {
+			m.helpOpen = false
+		}
+		return false, false
+	}
+	switch m.focus {
+	case focusLog:
+		return m.handleLogKey(key), false
+	case focusFiles:
+		m.handleFilesKey(key)
+	case focusDetails:
+		m.handleDetailsKey(key)
+	}
+	return false, false
+}
+
+func (m *Model) setFocus(focus panelFocus) {
+	m.pendingG = [3]bool{}
+	m.focus = focus
+}
+
+func (m *Model) openContent() {
+	m.contentOrigin = m.focus
+	m.setFocus(focusDetails)
+}
+
+// Each panel owns its sequence state; unrelated keys cancel an unfinished gg.
+func (m *Model) navigation(key string) (delta int, first bool) {
+	pending := m.pendingG[m.focus]
+	m.pendingG[m.focus] = false
+	switch key {
+	case "g":
+		m.pendingG[m.focus] = !pending
+		return 0, pending
+	case "j", "down":
+		return 1, false
+	case "k", "up":
+		return -1, false
+	case "J", "shift+j", "shift+J":
+		return 5, false
+	case "K", "shift+k", "shift+K":
+		return -5, false
+	}
+	return 0, false
+}
+
+func (m *Model) handleLogKey(key string) bool {
+	delta, first := m.navigation(key)
+	m.selected += delta
+	if first {
+		m.selected = 0
+	}
+	switch key {
+	case "tab":
+		m.openContent()
+	case "enter":
+		m.setFocus(focusFiles)
+		return m.selected == 0
+	}
+	return false
+}
+
+func (m *Model) handleFilesKey(key string) {
+	delta, first := m.navigation(key)
+	m.fileSelected += delta
+	if first {
+		m.fileSelected = 0
+	}
+	switch key {
+	case "tab":
+		m.openContent()
+	case "esc":
+		m.setFocus(focusLog)
+	case "enter":
+		rows := fileTreeRows(m.files, m.collapsed)
+		if m.fileSelected >= 0 && m.fileSelected < len(rows) && rows[m.fileSelected].folder {
+			if m.collapsed == nil {
+				m.collapsed = make(map[string]bool)
+			}
+			path := rows[m.fileSelected].path
+			m.collapsed[path] = !m.collapsed[path]
+		}
+	}
+}
+
+func (m *Model) handleDetailsKey(key string) {
+	delta, first := m.navigation(key)
+	m.detailOffset += delta
+	if first {
+		m.detailOffset = 0
+	}
+	page := max(1, m.height-4)
+	switch key {
+	case "tab", "esc":
+		m.setFocus(m.contentOrigin)
+	case "ctrl+d":
+		m.detailOffset += max(1, page/2)
+	case "ctrl+u":
+		m.detailOffset -= max(1, page/2)
+	case "ctrl+f":
+		m.detailOffset += max(1, page-2)
+	case "ctrl+b":
+		m.detailOffset -= max(1, page-2)
+	}
+}
+
+func panelHelp(focus panelFocus) []string {
+	help := []string{"j/k, Up/Down: move", "J/K: move 5 lines", "gg: first line"}
+	switch focus {
+	case focusLog:
+		return append(help, "Tab: content", "Enter: files")
+	case focusFiles:
+		return append(help, "Tab: content", "Enter: fold/unfold directory", "Esc: log")
+	default:
+		return append(help, "Ctrl+D/U: half-page down/up", "Ctrl+F/B: page down/up", "Tab, Esc: return to source panel")
+	}
+}
