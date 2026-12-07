@@ -60,7 +60,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) visibleEntries() int {
-	return max(1, (m.height-4)/2)
+	return max(1, m.height-4)
 }
 
 func (m *Model) clampViewport() {

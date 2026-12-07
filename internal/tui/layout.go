@@ -11,7 +11,7 @@ import (
 )
 
 var (
-	background = lipgloss.Color("#0F1418")
+	background = lipgloss.Color("#202020")
 	outline    = lipgloss.Color("#3E484F")
 )
 
@@ -21,7 +21,7 @@ func renderLayout(m Model) string {
 		return ""
 	}
 
-	canvas := lipgloss.NewStyle().Background(background).Width(width).Height(height)
+	canvas := lipgloss.NewStyle().Background(background).Foreground(lipgloss.Color("#B0B0B0")).Width(width).Height(height)
 	if width < 5 || height < 5 {
 		return canvas.Render("")
 	}
@@ -67,6 +67,7 @@ func renderBar(width int, left, right string) string {
 	gap := strings.Repeat(" ", max(0, contentWidth-lipgloss.Width(left)-lipgloss.Width(right)))
 	return lipgloss.NewStyle().
 		Background(background).
+		Foreground(lipgloss.Color("#B0B0B0")).
 		Width(width).
 		Height(1).
 		Render(" " + left + gap + right + " ")
@@ -110,7 +111,7 @@ func commitPanel(width, height int, m Model) string {
 			if entry.refs != "" {
 				text += " " + span("("+entry.refs+")", "#8ED5FF")
 			}
-			text += " " + span(entry.subject, "#DEE3E8")
+			text += " " + span(entry.subject, "#B0B0B0")
 			// Truncate ANSI-styled content without losing field colors or
 			// letting the subject displace the right-aligned timestamp.
 			age := relativeTime(now, entry.when)
@@ -120,10 +121,6 @@ func commitPanel(width, height int, m Model) string {
 				text += strings.Repeat(" ", max(1, innerWidth-lipgloss.Width(text)-lipgloss.Width(age))) + span(age, "#87929A")
 			}
 			rows = append(rows, line(ansi.Truncate(text, innerWidth, "…")))
-			if len(rows) < innerHeight {
-				links := strings.NewReplacer("|", "│", "-", "─", "+", "┼").Replace(entry.links)
-				rows = append(rows, line(lipgloss.NewStyle().Foreground(lipgloss.Color("#38BDF8")).Background(background).Render(links)))
-			}
 		}
 	}
 	panel := lipgloss.NewStyle().

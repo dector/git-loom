@@ -3,7 +3,7 @@
 ## UI styling
 
 - Do not add or change backgrounds unless the user explicitly requests it.
-- Keep the entire screen on the existing background (`#0F1418`): panels,
+- Keep the entire screen on the existing background (`#202020`): panels,
   bars, borders, padding, empty cells, and spaces between styled fields.
 - Selection must not introduce a different background. Use the agreed text
   colors and bold weight only.
