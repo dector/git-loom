@@ -28,11 +28,13 @@ func compactPath(path string) string {
 
 type upstreamMsg struct {
 	ahead, behind int
+	records       []operationRecord
 }
 
 func (m Model) checkUpstream() tea.Cmd {
 	directory := m.directory
 	return func() tea.Msg {
+		var records []operationRecord
 		run := func(args ...string) (string, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
@@ -40,8 +42,33 @@ func (m Model) checkUpstream() tea.Cmd {
 			// Background refresh must never block on a terminal or credential prompt.
 			cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_SSH_COMMAND=ssh -oBatchMode=yes")
 			cmd.WaitDelay = time.Second
-			output, err := cmd.Output()
-			return strings.TrimSpace(string(output)), err
+			started := time.Now()
+			var output []byte
+			var err error
+			if args[0] == "fetch" {
+				output, err = cmd.CombinedOutput()
+			} else {
+				// Keep stderr warnings out of parsed branch names and counts.
+				output, err = cmd.Output()
+				if args[0] == "remote" {
+					if exitErr, ok := err.(*exec.ExitError); ok {
+						output = append(output, exitErr.Stderr...)
+					}
+				}
+			}
+			if ctx.Err() != nil {
+				err = ctx.Err()
+			}
+			text := strings.TrimSpace(string(output))
+			if args[0] == "fetch" || (args[0] == "remote" && err != nil) {
+				records = append(records, operationRecord{
+					started: started,
+					action:  "git " + strings.Join(args, " "),
+					output:  text,
+					err:     err,
+				})
+			}
+			return text, err
 		}
 		// Fetch even with detached HEAD or no upstream. A failed remote must
 		// not prevent the others from refreshing or cached counts being read.
@@ -52,25 +79,25 @@ func (m Model) checkUpstream() tea.Cmd {
 		}
 		branch, err := run("symbolic-ref", "--quiet", "HEAD")
 		if err != nil {
-			return upstreamMsg{}
+			return upstreamMsg{records: records}
 		}
 		remote, err := run("for-each-ref", "--format=%(upstream:remotename)", branch)
 		if err != nil || remote == "" {
-			return upstreamMsg{}
+			return upstreamMsg{records: records}
 		}
 		counts, err := run("rev-list", "--left-right", "--count", "HEAD...@{upstream}", "--")
 		if err != nil {
-			return upstreamMsg{}
+			return upstreamMsg{records: records}
 		}
 		fields := strings.Fields(counts)
 		if len(fields) != 2 {
-			return upstreamMsg{}
+			return upstreamMsg{records: records}
 		}
 		ahead, errAhead := strconv.Atoi(fields[0])
 		behind, errBehind := strconv.Atoi(fields[1])
 		if errAhead != nil || errBehind != nil {
-			return upstreamMsg{}
+			return upstreamMsg{records: records}
 		}
-		return upstreamMsg{ahead: ahead, behind: behind}
+		return upstreamMsg{ahead: ahead, behind: behind, records: records}
 	}
 }

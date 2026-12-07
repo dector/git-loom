@@ -11,6 +11,7 @@ import (
 )
 
 type gitOperationMsg struct {
+	started        time.Time
 	action, output string
 	err            error
 }
@@ -18,6 +19,7 @@ type gitOperationMsg struct {
 func (m Model) runGitOperation(action string) tea.Cmd {
 	directory := m.directory
 	return func() tea.Msg {
+		started := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "git", "-C", directory, action)
@@ -28,6 +30,6 @@ func (m Model) runGitOperation(action string) tea.Cmd {
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		}
-		return gitOperationMsg{action: action, output: strings.TrimSpace(string(output)), err: err}
+		return gitOperationMsg{started: started, action: action, output: strings.TrimSpace(string(output)), err: err}
 	}
 }

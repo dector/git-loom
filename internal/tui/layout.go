@@ -37,17 +37,26 @@ func renderLayout(m Model) string {
 	}
 	branch := colored("( "+m.revision+")", "#87929A")
 	header := m.repository + " " + branch
-	if m.upstreamLoading {
-		header += " " + colored(spinnerFrames[m.spinnerFrame], "#56B6C2")
-	} else {
-		if m.ahead > 0 {
-			header += " " + colored(fmt.Sprintf("↑%d", m.ahead), "#98C379")
-		}
-		if m.behind > 0 {
-			header += " " + colored(fmt.Sprintf("↓%d", m.behind), "#E06C75")
-		}
+	if m.ahead > 0 {
+		header += " " + colored(fmt.Sprintf("↑%d", m.ahead), "#98C379")
 	}
-	top := renderBar(width, header, "? help")
+	if m.behind > 0 {
+		header += " " + colored(fmt.Sprintf("↓%d", m.behind), "#E06C75")
+	}
+	topStatus := "? help"
+	switch {
+	case m.gitRunning:
+		action := "pulling"
+		if m.gitAction == "push" {
+			action = "pushing"
+		}
+		topStatus = colored(spinnerFrames[m.spinnerFrame]+" "+action, "#56B6C2")
+	case m.upstreamLoading:
+		topStatus = colored(spinnerFrames[m.spinnerFrame]+" fetching", "#56B6C2")
+	case m.operationErrorUnread:
+		topStatus = colored("Error (,L for logs)", "#E06C75")
+	}
+	top := renderBar(width, header, topStatus)
 	status := ""
 	switch {
 	case m.loadErr != nil:
@@ -57,7 +66,7 @@ func renderLayout(m Model) string {
 	case len(m.entries) > 0:
 		status = fmt.Sprintf("%d/%d", m.selected+1, len(m.entries))
 	}
-	help := "? help · ,g git · j/k move · J/K ±5 · gg first"
+	help := "? help · ,g git · ,L logs · j/k move · J/K ±5 · gg first"
 	switch m.focus {
 	case focusLog:
 		help += " · Tab content · Enter files"
@@ -69,20 +78,28 @@ func renderLayout(m Model) string {
 	if m.helpOpen {
 		help = "? / Esc close help · q quit"
 	}
-	if m.gitStatus != "" {
-		status = m.gitStatus
+	if m.operationsOpen {
+		help = "Logs · j/k scroll · gg first · ^D/U half-page · Esc back"
 	}
 	switch m.prefix {
 	case ",":
-		help, status = "g - git · Esc cancel", ""
+		help, status = "g - git · L - logs · Esc cancel", ""
 	case ",g":
 		help, status = "P - push  p - pull", ""
+	}
+	if m.operationError != "" {
+		help, status = colored(ansi.Truncate(m.operationError, max(0, width-2), "…"), "#E06C75"), ""
 	}
 	bottom := renderBar(width, help, status)
 	logHeight, filesHeight := leftPanelHeights(bodyHeight, m.leftPanelFocus())
 	left := lipgloss.JoinVertical(lipgloss.Left,
 		commitPanel(leftWidth, logHeight, m), filesPanel(leftWidth, filesHeight, m))
-	right := detailPanel(rightWidth, bodyHeight, m)
+	rightModel := m
+	if m.operationsOpen {
+		rightModel.detailOffset = m.operationsOffset
+		rightModel.focus = focusDetails
+	}
+	right := detailPanel(rightWidth, bodyHeight, rightModel)
 	if m.helpOpen {
 		right = helpPanel(rightWidth, bodyHeight, m.focus)
 	}

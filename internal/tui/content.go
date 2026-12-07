@@ -16,6 +16,9 @@ type detailLine struct {
 
 // Keep scrolling bounds and rendering based on the same wrapped content.
 func (m Model) detailLines(width int) []detailLine {
+	if m.operationsOpen {
+		return m.operationsLines(width)
+	}
 	if width <= 0 || len(m.entries) == 0 {
 		return nil
 	}
@@ -94,6 +97,10 @@ func (m *Model) clampDetailsViewport() {
 	panelWidth := m.width - 1
 	width := max(0, panelWidth-max(2, panelWidth/2)-2)
 	visible := max(1, m.height-4)
+	if m.operationsOpen {
+		m.operationsOffset = max(0, min(m.operationsOffset, len(m.operationsLines(width))-visible))
+		return
+	}
 	m.detailOffset = max(0, min(m.detailOffset, len(m.detailLines(width))-visible))
 }
 
@@ -106,7 +113,7 @@ func helpPanel(width, height int, focus panelFocus) string {
 	case focusDetails:
 		name = "Content"
 	}
-	lines := []string{"Help — " + name, "", "Global", "q, Ctrl+C: quit", "r: refresh local info and fetch all remotes", ",gP: git push", ",gp: git pull", "Esc: cancel prefix", "?: toggle help", "Shift+W: toggle preview soft-wrap", "", name}
+	lines := []string{"Help — " + name, "", "Global", "q, Ctrl+C: quit", "r: refresh local info and fetch all remotes", ",gP: git push", ",gp: git pull", ",L: logs (latest 100)", "Esc: cancel prefix", "?: toggle help", "Shift+W: toggle preview soft-wrap", "", name}
 	lines = append(lines, panelHelp(focus)...)
 	lines = append(lines, "", "?, Esc: close help")
 	var rows []string

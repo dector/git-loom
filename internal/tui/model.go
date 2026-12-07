@@ -24,8 +24,14 @@ type Model struct {
 	selected, offset                 int
 	pendingG                         [3]bool
 	prefix                           string
-	gitRequested, gitStatus          string
+	gitRequested, gitAction          string
 	gitRunning                       bool
+	operations                       []operationRecord
+	operationsOpen                   bool
+	operationsOffset                 int
+	operationError                   string
+	operationErrorUnread             bool
+	operationErrorGeneration         uint64
 	focus, contentOrigin             panelFocus
 	helpOpen                         bool
 	detailOffset                     int
@@ -82,35 +88,38 @@ func (m Model) loadBatch() tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	refreshFiles := false
+	wasBusy := m.upstreamLoading || m.gitRunning
 	var commands []tea.Cmd
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
 	case spinnerTickMsg:
-		if m.upstreamLoading && msg.generation == m.spinnerGeneration {
+		if (m.upstreamLoading || m.gitRunning) && msg.generation == m.spinnerGeneration {
 			m.spinnerFrame = (m.spinnerFrame + 1) % len(spinnerFrames)
 			commands = append(commands, spinnerTick(m.spinnerGeneration))
 		}
+	case operationErrorExpiredMsg:
+		if uint64(msg) == m.operationErrorGeneration {
+			m.operationError = ""
+		}
 	case gitOperationMsg:
 		m.gitRunning = false
-		m.gitStatus = "git " + msg.action + " complete"
-		if msg.err != nil {
-			m.gitStatus = "git " + msg.action + ": " + cleanText(msg.err.Error())
-			if msg.output != "" {
-				m.gitStatus += " · " + cleanText(msg.output)
-			}
-		}
+		commands = append(commands, m.recordOperation(operationRecord{
+			started: msg.started, action: "git " + msg.action, output: msg.output, err: msg.err,
+		}))
 		// Failed pulls can still change the working tree (for example, conflicts).
 		commands = append(commands, m.refreshRepository())
 		if !m.upstreamLoading {
 			m.upstreamLoading = true
 			m.spinnerFrame = 0
-			commands = append(commands, m.checkUpstream(), spinnerTick(m.spinnerGeneration))
+			commands = append(commands, m.checkUpstream())
 		}
 	case upstreamMsg:
 		m.upstreamLoading = false
-		m.spinnerGeneration++
+		for _, record := range msg.records {
+			commands = append(commands, m.recordOperation(record))
+		}
 		m.ahead, m.behind = msg.ahead, msg.behind
 		commands = append(commands, m.refreshRepository())
 	case repositoryRefreshMsg:
@@ -161,7 +170,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.gitRequested != "" {
 			if !m.gitRunning {
 				m.gitRunning = true
-				m.gitStatus = "git " + m.gitRequested + " running…"
+				m.gitAction = m.gitRequested
 				commands = append(commands, m.runGitOperation(m.gitRequested))
 			}
 			m.gitRequested = ""
@@ -171,7 +180,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !m.upstreamLoading {
 				m.upstreamLoading = true
 				m.spinnerFrame = 0
-				commands = append(commands, m.checkUpstream(), spinnerTick(m.spinnerGeneration))
+				commands = append(commands, m.checkUpstream())
 			}
 		}
 		if quit {
@@ -226,6 +235,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		commands = append(commands, m.loadBatch())
 	}
 	m.clampDetailsViewport()
+	busy := m.upstreamLoading || m.gitRunning
+	if !wasBusy && busy {
+		m.spinnerFrame = 0
+		commands = append(commands, spinnerTick(m.spinnerGeneration))
+	} else if wasBusy && !busy {
+		m.spinnerGeneration++
+	}
 	return m, tea.Batch(commands...)
 }
 

@@ -11,6 +11,11 @@ func (m *Model) handleKey(key string) (refreshFiles, quit bool) {
 		switch {
 		case prefix == "," && key == "g":
 			m.prefix = ",g"
+		case prefix == "," && (key == "L" || key == "shift+l" || key == "shift+L"):
+			m.operationsOpen = true
+			m.operationsOffset = 0
+			m.operationErrorUnread = false
+			m.helpOpen = false
 		case prefix == ",g" && (key == "P" || key == "shift+p" || key == "shift+P"):
 			m.gitRequested = "push"
 		case prefix == ",g" && key == "p":
@@ -18,7 +23,7 @@ func (m *Model) handleKey(key string) (refreshFiles, quit bool) {
 		}
 		return false, false
 	}
-	if key == "," && !m.helpOpen {
+	if key == "," {
 		m.prefix = ","
 		m.pendingG = [3]bool{}
 		return false, false
@@ -34,8 +39,13 @@ func (m *Model) handleKey(key string) (refreshFiles, quit bool) {
 		m.pendingG = [3]bool{}
 		return false, false
 	case "?":
+		m.operationsOpen = false
 		m.helpOpen = !m.helpOpen
 		m.pendingG = [3]bool{}
+		return false, false
+	}
+	if m.operationsOpen {
+		m.handleOperationsKey(key)
 		return false, false
 	}
 	if m.helpOpen {
