@@ -39,19 +39,24 @@ func renderLayout(width, height int, repository, revision string) string {
 }
 
 func renderBar(width int, left, right string) string {
-	style := lipgloss.NewStyle().Background(background)
-	right = style.MaxWidth(width).Render(right)
-	leftWidth := max(0, width-lipgloss.Width(right)-1)
+	contentWidth := max(0, width-2)
+	clip := lipgloss.NewStyle()
+	right = clip.MaxWidth(contentWidth).Render(right)
+	leftWidth := max(0, contentWidth-lipgloss.Width(right)-1)
 	if right == "" {
-		leftWidth = width
+		leftWidth = contentWidth
 	}
 	if leftWidth == 0 {
 		left = ""
 	} else {
-		left = style.MaxWidth(leftWidth).Render(left)
+		left = clip.MaxWidth(leftWidth).Render(left)
 	}
-	gap := strings.Repeat(" ", max(0, width-lipgloss.Width(left)-lipgloss.Width(right)))
-	return style.Width(width).Height(1).Render(left + gap + right)
+	gap := strings.Repeat(" ", max(0, contentWidth-lipgloss.Width(left)-lipgloss.Width(right)))
+	return lipgloss.NewStyle().
+		Background(background).
+		Width(width).
+		Height(1).
+		Render(" " + left + gap + right + " ")
 }
 
 // Panel dimensions include the border.
