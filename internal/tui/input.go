@@ -84,6 +84,8 @@ func (m *Model) handleFilesKey(key string) {
 		m.openContent()
 	case "esc":
 		m.setFocus(focusLog)
+	case "ctrl+d", "ctrl+u", "ctrl+f", "ctrl+b":
+		m.scrollDetails(key)
 	case "enter":
 		rows := fileTreeRows(m.files, m.collapsed)
 		if m.fileSelected >= 0 && m.fileSelected < len(rows) && rows[m.fileSelected].folder {
@@ -92,6 +94,8 @@ func (m *Model) handleFilesKey(key string) {
 			}
 			path := rows[m.fileSelected].path
 			m.collapsed[path] = !m.collapsed[path]
+		} else if m.fileSelected >= 0 && m.fileSelected < len(rows) {
+			m.openContent()
 		}
 	}
 }
@@ -102,10 +106,17 @@ func (m *Model) handleDetailsKey(key string) {
 	if first {
 		m.detailOffset = 0
 	}
-	page := max(1, m.height-4)
 	switch key {
 	case "tab", "esc":
 		m.setFocus(m.contentOrigin)
+	default:
+		m.scrollDetails(key)
+	}
+}
+
+func (m *Model) scrollDetails(key string) {
+	page := max(1, m.height-4)
+	switch key {
 	case "ctrl+d":
 		m.detailOffset += max(1, page/2)
 	case "ctrl+u":
@@ -123,7 +134,7 @@ func panelHelp(focus panelFocus) []string {
 	case focusLog:
 		return append(help, "Tab: content", "Enter: files")
 	case focusFiles:
-		return append(help, "Tab: content", "Enter: fold/unfold directory", "Esc: log")
+		return append(help, "Tab: content", "Enter: open file / fold directory", "Ctrl+D/U: content half-page down/up", "Ctrl+F/B: content page down/up", "Esc: log")
 	default:
 		return append(help, "Ctrl+D/U: half-page down/up", "Ctrl+F/B: page down/up", "Tab, Esc: return to source panel")
 	}
