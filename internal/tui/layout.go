@@ -127,7 +127,7 @@ func commitPanel(width, height int, m Model) string {
 		if m.done && m.loadErr == nil && len(m.entries) > 0 && len(rows) < innerHeight {
 			label := ansi.Truncate("--- end ---", innerWidth, "")
 			label = strings.Repeat(" ", max(0, (innerWidth-lipgloss.Width(label))/2)) + label
-			muted := ansi.NewStyle().ForegroundColor(lipgloss.Color("#87929A"))
+			muted := ansi.NewStyle().ForegroundColor(lipgloss.Color("#606060"))
 			rows = append(rows, line(muted.String()+label+ansi.NewStyle().DefaultForegroundColor().String(), false))
 		}
 	}
