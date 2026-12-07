@@ -1,15 +1,17 @@
 package tui
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
+	"sort"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	git "github.com/go-git/go-git/v5"
 )
 
 func compactPath(path string) string {
@@ -34,70 +36,61 @@ type upstreamMsg struct {
 func (m Model) checkUpstream() tea.Cmd {
 	directory := m.directory
 	return func() tea.Msg {
-		var records []operationRecord
-		run := func(args ...string) (string, error) {
+		networkMu.Lock()
+		defer networkMu.Unlock()
+		var result upstreamMsg
+		started := time.Now()
+		repo, err := openNetworkRepository(directory)
+		if err != nil {
+			result.records = append(result.records, operationRecord{started: started, action: "read Git config", err: err})
+			return result
+		}
+		cfg, err := repo.Config()
+		if err != nil {
+			result.records = append(result.records, operationRecord{started: started, action: "read Git config", err: err})
+			return result
+		}
+		remotes := make([]string, 0, len(cfg.Remotes))
+		for name := range cfg.Remotes {
+			remotes = append(remotes, name)
+		}
+		sort.Strings(remotes)
+		// Fetch all remotes even for detached HEAD and continue after failures.
+		for _, name := range remotes {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, "git", append([]string{"-C", directory}, args...)...)
-			// Background refresh must never block on a terminal or credential prompt.
-			cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_SSH_COMMAND=ssh -oBatchMode=yes")
-			cmd.WaitDelay = time.Second
 			started := time.Now()
-			var output []byte
-			var err error
-			if args[0] == "fetch" {
-				output, err = cmd.CombinedOutput()
-			} else {
-				// Keep stderr warnings out of parsed branch names and counts.
-				output, err = cmd.Output()
-				if args[0] == "remote" {
-					if exitErr, ok := err.(*exec.ExitError); ok {
-						output = append(output, exitErr.Stderr...)
-					}
-				}
+			var output bytes.Buffer
+			err := fetchRemote(ctx, repo, name, &output)
+			if errors.Is(err, git.NoErrAlreadyUpToDate) {
+				err = nil
 			}
 			if ctx.Err() != nil {
 				err = ctx.Err()
 			}
-			text := strings.TrimSpace(string(output))
-			if args[0] == "fetch" || (args[0] == "remote" && err != nil) {
-				records = append(records, operationRecord{
-					started: started,
-					action:  "git " + strings.Join(args, " "),
-					output:  text,
-					err:     err,
-				})
-			}
-			return text, err
+			cancel()
+			result.records = append(result.records, operationRecord{
+				started: started, action: "git fetch --no-tags " + name,
+				output: strings.TrimSpace(output.String()), err: err,
+			})
 		}
-		// Fetch even with detached HEAD or no upstream. A failed remote must
-		// not prevent the others from refreshing or cached counts being read.
-		if remotes, err := run("remote"); err == nil {
-			for _, remote := range strings.Fields(remotes) {
-				_, _ = run("fetch", "--quiet", "--no-tags", "--", remote)
-			}
+		head, err := repo.Head()
+		if err != nil || !head.Name().IsBranch() {
+			return result
 		}
-		branch, err := run("symbolic-ref", "--quiet", "HEAD")
+		branch := cfg.Branches[head.Name().Short()]
+		if branch == nil || branch.Remote == "" || branch.Merge == "" {
+			return result
+		}
+		upstream, err := upstreamReference(repo, cfg, branch)
 		if err != nil {
-			return upstreamMsg{records: records}
+			return result
 		}
-		remote, err := run("for-each-ref", "--format=%(upstream:remotename)", branch)
-		if err != nil || remote == "" {
-			return upstreamMsg{records: records}
-		}
-		counts, err := run("rev-list", "--left-right", "--count", "HEAD...@{upstream}", "--")
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		result.ahead, result.behind, err = aheadBehind(ctx, repo, head.Hash(), upstream.Hash())
 		if err != nil {
-			return upstreamMsg{records: records}
+			result.records = append(result.records, operationRecord{started: time.Now(), action: "count upstream commits", err: err})
 		}
-		fields := strings.Fields(counts)
-		if len(fields) != 2 {
-			return upstreamMsg{records: records}
-		}
-		ahead, errAhead := strconv.Atoi(fields[0])
-		behind, errBehind := strconv.Atoi(fields[1])
-		if errAhead != nil || errBehind != nil {
-			return upstreamMsg{records: records}
-		}
-		return upstreamMsg{ahead: ahead, behind: behind, records: records}
+		return result
 	}
 }
