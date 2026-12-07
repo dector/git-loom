@@ -39,6 +39,7 @@ type Model struct {
 	loading, done                    bool
 	loadErr                          error
 	workingStats                     fileStats
+	workingClean                     bool
 	files                            []fileChange
 	filesRevision                    string
 	filesLoading                     bool

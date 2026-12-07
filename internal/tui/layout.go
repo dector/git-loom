@@ -246,8 +246,13 @@ func commitPanel(width, height int, m Model) string {
 				}
 			}
 			if entry.fullHash == "" {
-				text = withFileStats(span(entry.subject, "#B39A78"), m.workingStats,
-					statsColumns([]fileChange{{stats: m.workingStats}}), innerWidth, i == m.selected)
+				text = span(entry.subject, "#B39A78")
+				if m.workingClean {
+					text = withRowSuffix(text, span("none", "#87929A"), innerWidth)
+				} else {
+					text = withFileStats(text, m.workingStats,
+						statsColumns([]fileChange{{stats: m.workingStats}}), innerWidth, i == m.selected)
+				}
 			} else {
 				text += " " + span(entry.subject, subjectColor)
 			}

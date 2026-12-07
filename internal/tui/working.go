@@ -36,6 +36,7 @@ func (m *Model) replaceEntries(commits []logEntry, working filesMsg) {
 	if m.selected >= 0 && m.selected < len(m.entries) {
 		selectedHash = m.entries[m.selected].fullHash
 	}
+	m.workingClean = working.err == nil && len(working.files) == 0
 	m.workingStats = fileStats{unavailable: working.err != nil}
 	for _, file := range working.files {
 		m.workingStats.added += file.stats.added

@@ -127,6 +127,10 @@ func withFileStats(text string, stats fileStats, columns fileStatsColumns, width
 		counts = field(fmt.Sprintf("%*s", columns.added, fmt.Sprintf("+%d", stats.added)), "#8FD49B", bold) + " " +
 			field(fmt.Sprintf("%*s", columns.removed, fmt.Sprintf("-%d", stats.removed)), "#F08080", bold)
 	}
+	return withRowSuffix(text, counts, width)
+}
+
+func withRowSuffix(text, counts string, width int) string {
 	countWidth := ansi.StringWidth(counts)
 	// Keep the file identifiable when the panel cannot fit both columns.
 	if width < countWidth+4 {
