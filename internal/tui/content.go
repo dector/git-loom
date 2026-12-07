@@ -79,7 +79,7 @@ func (m Model) detailLines(width int) []detailLine {
 		lines = append(lines, detailLine{color: "#B0B0B0"}, detailLine{text: "Files", color: "#38BDF8", bold: true})
 		switch {
 		case m.filesLoading:
-			lines = append(lines, detailLine{text: "Loading files…", color: "#87929A"})
+			// Leave the file list blank during the brief load.
 		case m.filesErr != nil:
 			lines = append(lines, detailLine{text: ansi.Truncate("files: "+cleanText(m.filesErr.Error()), width, "…"), color: "#87929A"})
 		case len(m.files) == 0:

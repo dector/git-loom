@@ -159,7 +159,7 @@ func filesPanel(width, height int, m Model) string {
 	message := ""
 	switch {
 	case m.filesLoading:
-		message = "Loading files…"
+		// Leave the panel blank during the brief load.
 	case m.filesErr != nil:
 		message = "files: " + cleanText(m.filesErr.Error())
 	case len(rows) == 0:
@@ -167,7 +167,7 @@ func filesPanel(width, height int, m Model) string {
 	}
 	if message != "" && innerHeight > 0 {
 		rendered = append(rendered, line(message, false))
-	} else {
+	} else if !m.filesLoading {
 		for i := m.fileOffset; i < len(rows) && len(rendered) < innerHeight; i++ {
 			row := rows[i]
 			selected := i == m.fileSelected
