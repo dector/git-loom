@@ -220,8 +220,8 @@ func relativeTime(now, then time.Time) string {
 func detailPanel(width, height int, m Model) string {
 	innerWidth, innerHeight := max(0, width-2), max(0, height-2)
 	var rows []string
+	lines := m.detailLines(innerWidth)
 	if innerWidth > 0 && innerHeight > 0 {
-		lines := m.detailLines(innerWidth)
 		start := min(m.detailOffset, len(lines))
 		for _, line := range lines[start:min(len(lines), start+innerHeight)] {
 			color := "#B0B0B0"
@@ -241,7 +241,7 @@ func detailPanel(width, height int, m Model) string {
 				Render(ansi.Truncate(line, innerWidth, "…")))
 		}
 	}
-	return lipgloss.NewStyle().
+	panel := lipgloss.NewStyle().
 		Border(lipgloss.NormalBorder()).
 		BorderForeground(panelOutline(m.focus == focusDetails)).
 		BorderBackground(background).
@@ -249,4 +249,20 @@ func detailPanel(width, height int, m Model) string {
 		Width(width).
 		Height(height).
 		Render(strings.Join(rows, "\n"))
+	if innerWidth == 0 || innerHeight == 0 || len(lines) <= innerHeight {
+		return panel
+	}
+
+	thumbHeight := max(1, innerHeight*innerHeight/len(lines))
+	offset := max(0, min(m.detailOffset, len(lines)-innerHeight))
+	thumbTop := offset * (innerHeight - thumbHeight) / (len(lines) - innerHeight)
+	thumb := lipgloss.NewStyle().
+		Foreground(panelOutline(m.focus == focusDetails)).
+		Background(background).Render("▓")
+	panelRows := strings.Split(panel, "\n")
+	for row := 1 + thumbTop; row < 1+thumbTop+thumbHeight; row++ {
+		// Replace only the right border cell; leave content and corners intact.
+		panelRows[row] = ansi.Cut(panelRows[row], 0, width-1) + thumb
+	}
+	return strings.Join(panelRows, "\n")
 }
