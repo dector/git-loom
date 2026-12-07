@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"image/color"
 	"strings"
 	"time"
 
@@ -40,7 +41,11 @@ func renderLayout(m Model) string {
 	case len(m.entries) > 0:
 		status = fmt.Sprintf("%d/%d", m.selected+1, len(m.entries))
 	}
-	bottom := renderBar(width, "j/k move · J/K ±5 · gg first", status)
+	help := "Tab focus"
+	if m.focus == focusLog {
+		help += " · j/k move · J/K ±5 · gg first"
+	}
+	bottom := renderBar(width, help, status)
 	left := commitPanel(leftWidth, bodyHeight, m)
 	right := detailPanel(rightWidth, bodyHeight, m)
 	gap := lipgloss.NewStyle().Background(background).Width(1).Height(bodyHeight).Render("")
@@ -72,7 +77,15 @@ func renderBar(width int, left, right string) string {
 		Render(" " + left + gap + right + " ")
 }
 
+func panelOutline(focused bool) color.Color {
+	if focused {
+		return lipgloss.Color("#38BDF8")
+	}
+	return outline
+}
+
 func commitPanel(width, height int, m Model) string {
+	border := panelOutline(m.focus == focusLog)
 	innerWidth, innerHeight := max(0, width-2), max(0, height-2)
 	var rows []string
 	line := func(text string, selected bool) string {
@@ -133,14 +146,14 @@ func commitPanel(width, height int, m Model) string {
 	}
 	panel := lipgloss.NewStyle().
 		Border(lipgloss.NormalBorder()).
-		BorderForeground(outline).
+		BorderForeground(border).
 		BorderBackground(background).
 		Background(background).
 		Width(width).Height(height).
 		Render(strings.Join(rows, "\n"))
 	// Replace only the existing top border, keeping the panel dimensions.
 	title := ansi.Truncate("──| Log |", innerWidth, "")
-	top := lipgloss.NewStyle().Foreground(outline).Background(background).
+	top := lipgloss.NewStyle().Foreground(border).Background(background).
 		Render("┌" + title + strings.Repeat("─", innerWidth-lipgloss.Width(title)) + "┐")
 	_, body, _ := strings.Cut(panel, "\n")
 	return top + "\n" + body
@@ -184,7 +197,7 @@ func detailPanel(width, height int, m Model) string {
 	}
 	return lipgloss.NewStyle().
 		Border(lipgloss.NormalBorder()).
-		BorderForeground(outline).
+		BorderForeground(panelOutline(m.focus == focusDetails)).
 		BorderBackground(background).
 		Background(background).
 		Width(width).

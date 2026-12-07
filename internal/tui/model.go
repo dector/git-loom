@@ -2,6 +2,13 @@ package tui
 
 import tea "charm.land/bubbletea/v2"
 
+type panelFocus int
+
+const (
+	focusLog panelFocus = iota
+	focusDetails
+)
+
 type Model struct {
 	width, height        int
 	repository, revision string
@@ -9,6 +16,7 @@ type Model struct {
 	entries              []logEntry
 	selected, offset     int
 	pendingG             bool
+	focus                panelFocus
 	loading, done        bool
 	loadErr              error
 }
@@ -42,7 +50,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loading, m.done, m.loadErr = false, msg.done, msg.err
 	case tea.KeyPressMsg:
 		key := msg.String()
-		if key == "g" {
+		if key == "g" && m.focus == focusLog {
 			if m.pendingG {
 				m.selected = 0
 			}
@@ -53,14 +61,25 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch key {
 		case "q", "ctrl+c":
 			return m, tea.Sequence(func() tea.Msg { m.history.close(); return nil }, tea.Quit)
-		case "j", "down":
-			m.selected++
-		case "k", "up":
-			m.selected--
-		case "J", "shift+j", "shift+J":
-			m.selected += 5
-		case "K", "shift+k", "shift+K":
-			m.selected -= 5
+		case "tab", "shift+tab":
+			if m.focus == focusLog {
+				m.focus = focusDetails
+			} else {
+				m.focus = focusLog
+			}
+		default:
+			if m.focus == focusLog {
+				switch key {
+				case "j", "down":
+					m.selected++
+				case "k", "up":
+					m.selected--
+				case "J", "shift+j", "shift+J":
+					m.selected += 5
+				case "K", "shift+k", "shift+K":
+					m.selected -= 5
+				}
+			}
 		}
 	}
 	m.clampViewport()
