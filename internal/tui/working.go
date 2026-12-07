@@ -30,7 +30,7 @@ func (m Model) selectedWorkingRow() bool {
 	return m.hasWorkingRow() && m.selected == 0
 }
 
-// Preserve the selected commit across row insertion/removal and refreshes.
+// Preserve the selected commit across refreshes.
 func (m *Model) replaceEntries(commits []logEntry, working filesMsg) {
 	selectedHash := ""
 	if m.selected >= 0 && m.selected < len(m.entries) {
@@ -43,11 +43,7 @@ func (m *Model) replaceEntries(commits []logEntry, working filesMsg) {
 		m.workingStats.binary = m.workingStats.binary || file.stats.binary
 		m.workingStats.unavailable = m.workingStats.unavailable || file.stats.unavailable
 	}
-	m.entries = nil
-	// An unreadable working tree is not evidence that it is clean.
-	if len(working.files) > 0 || working.err != nil {
-		m.entries = append(m.entries, logEntry{subject: "· Uncommitted changes"})
-	}
+	m.entries = []logEntry{{subject: "· Uncommitted changes"}}
 	m.entries = append(m.entries, commits...)
 	if selectedHash == "" {
 		m.selected = 0
