@@ -208,7 +208,7 @@ func commitPanel(width, height int, m Model) string {
 			if entry.isHead {
 				node = "●"
 			} else if entry.isBranchTip {
-				node = "⊙"
+				node = "◉"
 			}
 			nodeColor := "#38BDF8"
 			hashColor := "#FFC176"
@@ -220,7 +220,7 @@ func commitPanel(width, height int, m Model) string {
 				subjectColor = "#909090"
 				ageColor = "#707B83"
 				if entry.isHead {
-					node = "◉"
+					node = "⊙"
 				} else if !entry.isBranchTip {
 					node = "◌"
 				}
