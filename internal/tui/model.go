@@ -20,6 +20,7 @@ type Model struct {
 	focus, contentOrigin             panelFocus
 	helpOpen                         bool
 	detailOffset                     int
+	softWrap                         bool
 	loading, done                    bool
 	loadErr                          error
 	files                            []fileChange

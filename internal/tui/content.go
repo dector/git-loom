@@ -26,7 +26,8 @@ func (m Model) detailLines(width int) []string {
 			text = "diff: " + cleanText(m.diffErr.Error())
 		}
 		text = cleanText(m.diffPath) + "\n\n" + text
-	} else {
+	}
+	if m.softWrap {
 		text = ansi.Wrap(text, width, "")
 	}
 	return strings.Split(text, "\n")
@@ -48,7 +49,7 @@ func helpPanel(width, height int, focus panelFocus) string {
 	case focusDetails:
 		name = "Content"
 	}
-	lines := []string{"Help — " + name, "", "Global", "q, Ctrl+C: quit", "?: toggle help", "", name}
+	lines := []string{"Help — " + name, "", "Global", "q, Ctrl+C: quit", "?: toggle help", "Shift+W: toggle preview soft-wrap", "", name}
 	lines = append(lines, panelHelp(focus)...)
 	lines = append(lines, "", "?, Esc: close help")
 	var rows []string
