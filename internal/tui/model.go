@@ -94,6 +94,7 @@ func New() (Model, error) {
 		repository: cleanText(compactPath(repo.name)), revision: cleanText(repo.revision),
 		directory: repo.name,
 		history:   repo.history, loading: true, softWrap: true, upstreamLoading: true,
+		entries:      []logEntry{{subject: "· Uncommitted changes"}},
 		filesLoading: true,
 	}, nil
 }
