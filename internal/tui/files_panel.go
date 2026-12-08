@@ -22,6 +22,17 @@ type fileRow struct {
 	stats              fileStats
 }
 
+// Prepare once per file-list, stats, or folder change; navigation and rendering
+// share the same rows and never rebuild the tree themselves.
+func (m *Model) prepareFileRows() {
+	if !m.fileRowsDirty {
+		return
+	}
+	m.fileRows = fileTreeRows(m.files, m.collapsed)
+	m.fileColumns = statsColumns(m.files)
+	m.fileRowsDirty = false
+}
+
 func fileTreeRows(files []fileChange, collapsed map[string]bool) []fileRow {
 	root := &fileNode{children: make(map[string]*fileNode)}
 	for _, file := range files {
@@ -147,8 +158,8 @@ func filesPanel(width, height int, m Model) string {
 		return ""
 	}
 	innerWidth, innerHeight := max(0, width-2), max(0, height-2)
-	rows := fileTreeRows(m.files, m.collapsed)
-	columns := statsColumns(m.files)
+	rows := m.fileRows
+	columns := m.fileColumns
 	rendered := make([]string, 0, innerHeight)
 	line := func(text string, selected bool) string {
 		style := lipgloss.NewStyle().Background(background).Foreground(lipgloss.Color("#B0B0B0"))

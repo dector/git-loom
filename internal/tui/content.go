@@ -15,6 +15,50 @@ type detailLine struct {
 	selected     bool
 }
 
+// Only inputs that affect prepared lines belong here. In particular, scrolling,
+// spinner ticks, and unrelated file stats must not rewrap an open diff.
+type detailContentKey struct {
+	width                                           int
+	softWrap, operationsOpen, filesLoading, preview bool
+	filesGeneration, operationsGeneration           uint64
+	previewSelected                                 int
+	hash, message, subject                          string
+	diffPath, diffText                              string
+	diffLoading                                     bool
+	errText                                         string
+}
+
+func (m Model) detailContentKey(width int) detailContentKey {
+	key := detailContentKey{width: width, operationsOpen: m.operationsOpen}
+	if m.operationsOpen {
+		key.operationsGeneration = m.operationsGeneration
+		return key
+	}
+	if width <= 0 || len(m.entries) == 0 {
+		return key
+	}
+	key.softWrap = m.softWrap
+	key.diffPath = m.diffPath
+	if m.diffPath != "" {
+		key.diffText, key.diffLoading = m.diffText, m.diffLoading
+		if m.diffErr != nil {
+			key.errText = m.diffErr.Error()
+		}
+		return key
+	}
+	entry := m.entries[m.selected]
+	key.hash, key.message, key.subject = entry.fullHash, entry.message, entry.subject
+	key.filesGeneration, key.filesLoading = m.filesGeneration, m.filesLoading
+	if m.filesErr != nil {
+		key.errText = m.filesErr.Error()
+	}
+	key.preview = m.previewFileList()
+	if key.preview {
+		key.previewSelected = m.previewSelected
+	}
+	return key
+}
+
 // Keep scrolling bounds and rendering based on the same wrapped content.
 func (m Model) detailLines(width int) []detailLine {
 	if m.operationsOpen {
@@ -85,7 +129,7 @@ func (m Model) detailLines(width int) []detailLine {
 		case len(m.files) == 0:
 			lines = append(lines, detailLine{text: "No changes", color: "#87929A"})
 		default:
-			columns := statsColumns(m.files)
+			columns := m.fileColumns
 			for i, file := range m.files {
 				selected := m.previewFileList() && m.previewSelected == i+1
 				text := field(file.status, fileStatusColor(file.status), selected) + " " + field(cleanText(file.path), "#B0B0B0", selected)
@@ -103,9 +147,20 @@ func (m *Model) clampDetailsViewport() {
 		width = max(0, m.width-2)
 	}
 	visible := max(1, m.height-4)
-	// Rebuild on every update so scrolling and rendering share the same lines,
-	// without cache keys or invalidation rules.
-	m.detailContent = m.detailLines(width)
+	key := m.detailContentKey(width)
+	if !m.detailPrepared || key != m.detailKey {
+		m.detailContent = m.detailLines(width)
+		m.detailKey, m.detailPrepared = key, true
+		m.detailSelectedFirst, m.detailSelectedLast = -1, -1
+		for i, line := range m.detailContent {
+			if line.selected {
+				if m.detailSelectedFirst < 0 {
+					m.detailSelectedFirst = i
+				}
+				m.detailSelectedLast = i
+			}
+		}
+	}
 	lines := m.detailContent
 	if m.operationsOpen {
 		m.operationsOffset = max(0, min(m.operationsOffset, len(lines)-visible))
@@ -113,15 +168,7 @@ func (m *Model) clampDetailsViewport() {
 	}
 	if m.previewFileList() {
 		// The commit is one item even when its message spans many screen rows.
-		first, last := -1, -1
-		for i, line := range lines {
-			if line.selected {
-				if first < 0 {
-					first = i
-				}
-				last = i
-			}
-		}
+		first, last := m.detailSelectedFirst, m.detailSelectedLast
 		if first >= 0 {
 			if first < m.detailOffset || last-first+1 > visible {
 				m.detailOffset = first

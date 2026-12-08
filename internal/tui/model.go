@@ -33,6 +33,7 @@ type Model struct {
 	gitRequested, gitAction          string
 	gitRunning                       bool
 	operations                       []operationRecord
+	operationsGeneration             uint64
 	operationsOpen                   bool
 	operationsOffset                 int
 	operationError                   string
@@ -43,12 +44,20 @@ type Model struct {
 	focusMode                        bool
 	detailOffset                     int
 	detailContent                    []detailLine
+	detailKey                        detailContentKey
+	detailPrepared                   bool
+	detailSelectedFirst              int
+	detailSelectedLast               int
 	softWrap                         bool
 	loading, done                    bool
 	loadErr                          error
 	workingStats                     fileStats
 	workingClean                     bool
 	files                            []fileChange
+	filesGeneration                  uint64
+	fileRows                         []fileRow
+	fileRowsDirty                    bool
+	fileColumns                      fileStatsColumns
 	filesRevision                    string
 	filesLoading                     bool
 	filesErr                         error
@@ -199,6 +208,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case filesMsg:
 		if msg.requestID == m.filesRequestID && msg.revision == m.filesRevision {
 			m.files, m.filesErr, m.filesLoading = msg.files, msg.err, false
+			m.filesGeneration++
+			m.fileRowsDirty = true
 			m.diffRequested = true
 			if msg.err == nil {
 				m.fileDiffs = msg.processor
@@ -218,6 +229,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			for i, stats := range msg.stats {
 				m.files[i].stats = stats
 			}
+			m.filesGeneration++
+			m.fileRowsDirty = true
 		}
 	case batchMsg:
 		if msg.source != m.history {
@@ -259,6 +272,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if revision != m.filesRevision || refreshFiles {
 			if revision != m.filesRevision {
 				m.fileSelected, m.fileOffset, m.collapsed = 0, 0, nil
+				m.fileRowsDirty = true
 				m.previewSelected = 0
 				m.detailOffset = 0
 				m.diffPath = ""
@@ -290,12 +304,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.fileDiffs.cancel()
 		}
 		m.fileDiffs = nil
+		if len(m.files) > 0 {
+			m.filesGeneration++
+			m.fileRowsDirty = true
+		}
 		m.files, m.filesErr, m.filesLoading = nil, nil, false
 		m.filesRevision = ""
 		m.diffPath = ""
 		m.diffText, m.diffErr, m.diffLoading = "", nil, false
 		m.diffRequestID++
 	}
+	m.prepareFileRows()
 	m.clampFilesViewport()
 	m.previewSelected = max(0, min(m.previewSelected, len(m.files)))
 	path := m.diffPath
@@ -304,7 +323,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if m.focus == focusFiles {
 		path = ""
-		rows := fileTreeRows(m.files, m.collapsed)
+		rows := m.fileRows
 		if !m.filesLoading && m.fileSelected < len(rows) && !rows[m.fileSelected].folder {
 			path = rows[m.fileSelected].path
 		}
@@ -352,7 +371,7 @@ func (m Model) loadDiff() tea.Cmd {
 }
 
 func (m *Model) clampFilesViewport() {
-	rows := fileTreeRows(m.files, m.collapsed)
+	rows := m.fileRows
 	m.fileSelected = max(0, min(m.fileSelected, len(rows)-1))
 	_, height := m.leftPanelHeights()
 	visible := max(1, height-2)

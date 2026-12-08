@@ -133,13 +133,14 @@ func (m *Model) handleFilesKey(key string) {
 	case "ctrl+d", "ctrl+u", "ctrl+f", "ctrl+b":
 		m.scrollDetails(key)
 	case "enter":
-		rows := fileTreeRows(m.files, m.collapsed)
+		rows := m.fileRows
 		if m.fileSelected >= 0 && m.fileSelected < len(rows) && rows[m.fileSelected].folder {
 			if m.collapsed == nil {
 				m.collapsed = make(map[string]bool)
 			}
 			path := rows[m.fileSelected].path
 			m.collapsed[path] = !m.collapsed[path]
+			m.fileRowsDirty = true
 		} else if m.fileSelected >= 0 && m.fileSelected < len(rows) {
 			m.openContent()
 		}

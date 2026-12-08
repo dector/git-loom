@@ -18,6 +18,7 @@ type operationRecord struct {
 type operationErrorExpiredMsg uint64
 
 func (m *Model) recordOperation(record operationRecord) tea.Cmd {
+	m.operationsGeneration++
 	m.operations = append(m.operations, record)
 	sort.SliceStable(m.operations, func(i, j int) bool {
 		return m.operations[i].started.After(m.operations[j].started)
