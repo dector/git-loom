@@ -33,6 +33,9 @@ func renderLayout(m Model) string {
 	if width <= 0 || height <= 0 {
 		return ""
 	}
+	if m.commitOpen {
+		return renderCommitDialog(m)
+	}
 
 	canvas := lipgloss.NewStyle().Background(background).Foreground(lipgloss.Color("#B0B0B0")).Width(width).Height(height)
 	if width < 5 || height < 5 {
@@ -60,8 +63,11 @@ func renderLayout(m Model) string {
 	switch {
 	case m.gitRunning:
 		action := "pulling"
-		if m.gitAction == "push" {
+		switch m.gitAction {
+		case "push":
 			action = "pushing"
+		case "commit":
+			action = "committing"
 		}
 		topStatus = colored(spinnerFrames[m.spinnerFrame]+" "+action, "#56B6C2")
 	case m.upstreamLoading:
@@ -79,7 +85,7 @@ func renderLayout(m Model) string {
 	case len(m.entries) > 0:
 		status = fmt.Sprintf("%d/%d", m.selected+1, len(m.entries))
 	}
-	help := "? help · ,zf Focus · ,g git · ,L logs · j/k move · J/K ±5 · gg first"
+	help := "? help · c/C commit · ,zf Focus · ,g git · ,L logs · j/k move · J/K ±5 · gg first"
 	switch m.focus {
 	case focusLog:
 		help += " · Tab content · Enter files"

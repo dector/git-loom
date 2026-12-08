@@ -41,6 +41,11 @@ type Model struct {
 	operationErrorGeneration         uint64
 	focus, contentOrigin             panelFocus
 	helpOpen                         bool
+	commitOpen, commitConfirm        bool
+	commitAll, commitDraftLoaded     bool
+	commitDraft                      []rune
+	commitCursor                     int
+	commitError                      string
 	focusMode                        bool
 	detailOffset                     int
 	detailContent                    []detailLine
@@ -149,6 +154,24 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		commands = append(commands, m.recordOperation(operationRecord{
 			started: msg.started, action: msg.action, err: msg.err,
 		}))
+	case commitResultMsg:
+		m.gitRunning = false
+		commands = append(commands, m.recordOperation(operationRecord{
+			started: msg.started, action: "git commit", output: msg.hash, err: msg.err,
+		}))
+		if msg.err != nil {
+			m.commitError = cleanText(msg.err.Error())
+		} else {
+			m.commitOpen = false
+			m.commitDraft, m.commitCursor = nil, 0
+			if msg.draftErr != nil {
+				commands = append(commands, m.recordOperation(operationRecord{
+					started: msg.started, action: "clear commit draft", err: msg.draftErr,
+				}))
+			}
+		}
+		// Auto-staging may have changed the index even if committing failed.
+		commands = append(commands, m.refreshRepository())
 	case gitOperationMsg:
 		m.gitRunning = false
 		commands = append(commands, m.recordOperation(operationRecord{
@@ -244,7 +267,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.entries = append(m.entries, msg.entries...)
 		m.loading, m.done, m.loadErr = false, msg.done, msg.err
+	case tea.PasteMsg:
+		if m.commitOpen && !m.commitConfirm && !m.gitRunning {
+			m.insertCommitText(msg.String())
+		}
 	case tea.KeyPressMsg:
+		if m.commitOpen {
+			commands = append(commands, m.handleCommitKey(msg))
+			break
+		}
+		key := msg.String()
+		if !m.gitRunning && !m.helpOpen && !m.operationsOpen && m.prefix == "" && m.selectedWorkingRow() {
+			switch key {
+			case "c", "C", "shift+c", "shift+C":
+				m.openCommit(key != "c")
+				break
+			}
+			if m.commitOpen {
+				break
+			}
+		}
 		var quit bool
 		inPrefix := m.prefix != ""
 		stageKey := !inPrefix && !m.helpOpen && !m.operationsOpen && m.focus == focusFiles && (msg.String() == " " || msg.String() == "space")

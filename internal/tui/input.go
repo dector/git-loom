@@ -215,7 +215,7 @@ func (m *Model) scrollDetails(key string) {
 }
 
 func panelHelp(focus panelFocus) []string {
-	help := []string{"j/k, Up/Down: move", "J/K: move 5 lines", "gg: first line"}
+	help := []string{"j/k, Up/Down: move", "J/K: move 5 lines", "gg: first line", "c: commit staged changes (working tree)", "C: confirm auto-staging tracked changes and commit"}
 	switch focus {
 	case focusLog:
 		return append(help, "Tab: content", "Enter: files")
