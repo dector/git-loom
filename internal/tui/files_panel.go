@@ -12,6 +12,7 @@ import (
 type fileNode struct {
 	name, path, status string
 	children           map[string]*fileNode
+	staged             bool
 	stats              fileStats
 }
 
@@ -19,6 +20,7 @@ type fileRow struct {
 	path, name, status string
 	depth, hidden      int
 	folder, collapsed  bool
+	staged             bool
 	stats              fileStats
 }
 
@@ -49,8 +51,24 @@ func fileTreeRows(files []fileChange, collapsed map[string]bool) []fileRow {
 			node = node.children[part]
 		}
 		node.status = file.status
+		node.staged = file.staged
 		node.stats = file.stats
 	}
+	// A directory is staged only when every changed descendant is staged.
+	var staged func(*fileNode) bool
+	staged = func(node *fileNode) bool {
+		if len(node.children) == 0 {
+			return node.staged
+		}
+		node.staged = true
+		for _, child := range node.children {
+			if !staged(child) {
+				node.staged = false
+			}
+		}
+		return node.staged
+	}
+	staged(root)
 	var descendants func(*fileNode) int
 	descendants = func(node *fileNode) int {
 		count := len(node.children)
@@ -76,7 +94,7 @@ func fileTreeRows(files []fileChange, collapsed map[string]bool) []fileRow {
 		for _, child := range children {
 			folder := len(child.children) > 0
 			closed := folder && collapsed[child.path]
-			row := fileRow{path: child.path, name: child.name, status: child.status, depth: depth, folder: folder, collapsed: closed, stats: child.stats}
+			row := fileRow{path: child.path, name: child.name, status: child.status, depth: depth, folder: folder, collapsed: closed, staged: child.staged, stats: child.stats}
 			if closed {
 				row.hidden = descendants(child)
 			}
@@ -190,9 +208,17 @@ func filesPanel(width, height int, m Model) string {
 				if row.collapsed {
 					marker = "▸ "
 				}
-				text += field(marker+cleanText(row.name)+"/", "#38BDF8", selected)
+				color := "#38BDF8"
+				if row.staged {
+					color = stagedNameColor
+				}
+				text += field(marker+cleanText(row.name)+"/", color, selected)
 			} else {
-				text += field(row.status, fileStatusColor(row.status), selected) + " " + field(cleanText(row.name), "#B0B0B0", selected)
+				color := "#B0B0B0"
+				if row.staged {
+					color = stagedNameColor
+				}
+				text += field(row.status, fileStatusColor(row.status), selected) + " " + field(cleanText(row.name), color, selected)
 				text = withFileStats(text, row.stats, columns, innerWidth, selected)
 			}
 			if row.collapsed {

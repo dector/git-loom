@@ -220,7 +220,7 @@ func panelHelp(focus panelFocus) []string {
 	case focusLog:
 		return append(help, "Tab: content", "Enter: files")
 	case focusFiles:
-		return append(help, "Tab: content", "Enter: open file / fold directory", "Ctrl+D/U: content half-page down/up", "Ctrl+F/B: content page down/up", "Esc: log")
+		return append(help, "Tab: content", "Space: stage / unstage file or directory (working tree)", "Enter: open file / fold directory", "Ctrl+D/U: content half-page down/up", "Ctrl+F/B: content page down/up", "Esc: log")
 	default:
 		return append(help, "Enter: open selected preview file", "Ctrl+D/U: half-page down/up", "Ctrl+F/B: page down/up", "Esc: close diff / return to source panel", "Tab: return to source panel")
 	}

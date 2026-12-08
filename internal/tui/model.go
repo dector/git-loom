@@ -143,6 +143,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if uint64(msg) == m.operationErrorGeneration {
 			m.operationError = ""
 		}
+	case stagingMsg:
+		m.gitRunning = false
+		m.applyStagingStatus(msg)
+		commands = append(commands, m.recordOperation(operationRecord{
+			started: msg.started, action: msg.action, err: msg.err,
+		}))
 	case gitOperationMsg:
 		m.gitRunning = false
 		commands = append(commands, m.recordOperation(operationRecord{
@@ -241,7 +247,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		var quit bool
 		inPrefix := m.prefix != ""
+		stageKey := !inPrefix && !m.helpOpen && !m.operationsOpen && m.focus == focusFiles && (msg.String() == " " || msg.String() == "space")
 		refreshFiles, quit = m.handleKey(msg.String())
+		if stageKey {
+			commands = append(commands, m.toggleStaging())
+		}
 		if m.gitRequested != "" {
 			if !m.gitRunning {
 				m.gitRunning = true

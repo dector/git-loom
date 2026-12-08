@@ -16,6 +16,7 @@ import (
 
 type fileChange struct {
 	path, status string
+	staged       bool
 	stats        fileStats
 }
 
@@ -190,7 +191,7 @@ func workingFiles(repo *git.Repository) ([]fileChange, error) {
 		case !exists:
 			code = "D"
 		}
-		files = append(files, fileChange{path: path, status: code})
+		files = append(files, fileChange{path: path, status: code, staged: state.Staging != git.Unmodified && state.Staging != git.Untracked})
 	}
 	return files, nil
 }
