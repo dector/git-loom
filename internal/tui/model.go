@@ -15,6 +15,7 @@ const (
 )
 
 type Model struct {
+	renderCache                      *renderCache
 	width, height                    int
 	repository, revision             string
 	directory                        string
@@ -93,6 +94,7 @@ func New() (Model, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return Model{
+		renderCache:    &renderCache{},
 		workingContext: ctx, cancelWorking: cancel,
 		repository: cleanText(compactPath(repo.name)), revision: cleanText(repo.revision),
 		directory: repo.name,
@@ -146,6 +148,9 @@ func (m Model) loadBatch() tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.renderCache == nil {
+		m.renderCache = &renderCache{}
+	}
 	refreshFiles := false
 	var workingSnapshot *filesMsg
 	wasBusy := m.upstreamLoading || m.gitRunning

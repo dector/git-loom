@@ -33,16 +33,19 @@ func renderLayout(m Model) string {
 	if width <= 0 || height <= 0 {
 		return ""
 	}
-	canvas := lipgloss.NewStyle().Background(background).Foreground(lipgloss.Color("#B0B0B0")).Width(width).Height(height)
-	if width < 5 || height < 5 {
-		return canvas.Render("")
+	cache := m.renderCache
+	if cache == nil {
+		cache = &renderCache{}
 	}
+	if width < 5 || height < 5 {
+		return cache.small.get(sizeKey{width, height}, func() string {
+			return lipgloss.NewStyle().Background(background).Foreground(lipgloss.Color("#B0B0B0")).Width(width).Height(height).Render("")
+		}).text
+	}
+	return cache.layout(m)
+}
 
-	bodyHeight := height - 2
-	panelWidth := width - 1
-	leftWidth := max(2, panelWidth/2)
-	rightWidth := panelWidth - leftWidth
-
+func renderTopBar(width int, m Model) string {
 	resetForeground := ansi.NewStyle().DefaultForegroundColor().String()
 	colored := func(text, color string) string {
 		return ansi.NewStyle().ForegroundColor(lipgloss.Color(color)).String() + text + resetForeground
@@ -71,7 +74,14 @@ func renderLayout(m Model) string {
 	case m.operationErrorUnread:
 		topStatus = colored("Error (,L for logs)", "#E06C75")
 	}
-	top := renderBar(width, header, topStatus)
+	return renderBar(width, header, topStatus)
+}
+
+func renderBottomBar(width int, m Model) string {
+	resetForeground := ansi.NewStyle().DefaultForegroundColor().String()
+	colored := func(text, color string) string {
+		return ansi.NewStyle().ForegroundColor(lipgloss.Color(color)).String() + text + resetForeground
+	}
 	status := ""
 	switch {
 	case m.loadErr != nil:
@@ -111,42 +121,7 @@ func renderLayout(m Model) string {
 	if m.operationError != "" {
 		help, status = colored(ansi.Truncate(m.operationError, max(0, width-2), "…"), "#E06C75"), ""
 	}
-	bottom := renderBar(width, help, status)
-	rightModel := m
-	if m.operationsOpen {
-		rightModel.detailOffset = m.operationsOffset
-		rightModel.focus = focusDetails
-	}
-	var body string
-	if m.focusMode {
-		switch {
-		case m.helpOpen:
-			body = helpPanel(width, bodyHeight, m.focus)
-		case m.operationsOpen:
-			body = detailPanel(width, bodyHeight, rightModel)
-		case m.focus == focusLog:
-			body = commitPanel(width, bodyHeight, m)
-		case m.focus == focusFiles:
-			body = filesPanel(width, bodyHeight, m)
-		default:
-			body = detailPanel(width, bodyHeight, m)
-		}
-	} else {
-		logHeight, filesHeight := m.leftPanelHeights()
-		left := lipgloss.JoinVertical(lipgloss.Left,
-			commitPanel(leftWidth, logHeight, m), filesPanel(leftWidth, filesHeight, m))
-		var right string
-		if m.helpOpen {
-			right = helpPanel(rightWidth, bodyHeight, m.focus)
-		} else {
-			right = detailPanel(rightWidth, bodyHeight, rightModel)
-		}
-		gap := lipgloss.NewStyle().Background(background).Width(1).Height(bodyHeight).Render("")
-		body = lipgloss.JoinHorizontal(lipgloss.Top, left, gap, right)
-	}
-	content := lipgloss.JoinVertical(lipgloss.Left, top, body, bottom)
-
-	return canvas.Render(content)
+	return renderBar(width, help, status)
 }
 
 func renderBar(width int, left, right string) string {
@@ -207,6 +182,10 @@ func panelOutline(focused bool) color.Color {
 }
 
 func commitPanel(width, height int, m Model) string {
+	return commitPanelAt(width, height, m, time.Now())
+}
+
+func commitPanelAt(width, height int, m Model, now time.Time) string {
 	border := panelOutline(m.focus == focusLog)
 	innerWidth, innerHeight := max(0, width-2), max(0, height-2)
 	var rows []string
@@ -228,7 +207,6 @@ func commitPanel(width, height int, m Model) string {
 			}
 			rows = append(rows, line(lipgloss.NewStyle().Foreground(lipgloss.Color("#87929A")).Background(background).Render(message), false))
 		}
-		now := time.Now()
 		for i := m.offset; i < len(m.entries) && len(rows) < innerHeight; i++ {
 			entry := m.entries[i]
 			rowBackground := background
