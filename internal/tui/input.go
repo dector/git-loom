@@ -35,7 +35,7 @@ func (m *Model) handleKey(key string) (refreshFiles, quit bool) {
 	switch key {
 	case "q", "ctrl+c":
 		return false, true
-	case "r":
+	case "ctrl+r":
 		m.pendingG = [3]bool{}
 		return true, false
 	case "W", "shift+w", "shift+W":

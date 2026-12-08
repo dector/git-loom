@@ -332,7 +332,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.gitRequested = ""
 		}
-		if msg.String() == "r" && !inPrefix {
+		if msg.String() == "ctrl+r" && !inPrefix {
 			commands = append(commands, m.refreshRepository())
 			if !m.upstreamLoading {
 				m.upstreamLoading = true
