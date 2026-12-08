@@ -207,8 +207,12 @@ func commitPanelAt(width, height int, m Model, now time.Time) string {
 			}
 			rows = append(rows, line(lipgloss.NewStyle().Foreground(lipgloss.Color("#87929A")).Background(background).Render(message), false))
 		}
+		nextEntry := m.offset
 		for i := m.offset; i < len(m.entries) && len(rows) < innerHeight; i++ {
 			entry := m.entries[i]
+			if innerHeight > 1 && len(rows)+entry.logRows() > innerHeight {
+				break
+			}
 			rowBackground := background
 			if i == m.selected {
 				rowBackground = selectionBackground
@@ -258,6 +262,7 @@ func commitPanelAt(width, height int, m Model, now time.Time) string {
 			if entry.fullHash != "" {
 				text = graph + " " + span(entry.hash, hashColor)
 			}
+			refText := ""
 			for _, ref := range entry.refs {
 				if ref == "HEAD" && !showHeadTag {
 					continue
@@ -268,9 +273,9 @@ func commitPanelAt(width, height int, m Model, now time.Time) string {
 						chip = chip.Bold()
 					}
 					restore := ansi.NewStyle().Normal().DefaultForegroundColor().BackgroundColor(rowBackground)
-					text += " " + chip.String() + " " + ref + " " + restore.String()
+					refText += " " + chip.String() + " " + ref + " " + restore.String()
 				} else {
-					text += " " + span("("+ref+")", "#8ED5FF")
+					refText += " " + span("("+ref+")", "#8ED5FF")
 				}
 			}
 			if entry.fullHash == "" {
@@ -297,8 +302,15 @@ func commitPanelAt(width, height int, m Model, now time.Time) string {
 				text += strings.Repeat(" ", max(1, innerWidth-lipgloss.Width(text)-lipgloss.Width(age))) + span(age, ageColor)
 			}
 			rows = append(rows, line(ansi.Truncate(text, innerWidth, "…"), i == m.selected))
+			if entry.logRows() == 2 && len(rows) < innerHeight {
+				// Align labels with the subject, but leave room at narrow widths.
+				indent := min(lipgloss.Width(graph)+lipgloss.Width(entry.hash)+2, max(0, innerWidth-8))
+				labels := strings.Repeat(" ", indent) + strings.TrimPrefix(refText, " ")
+				rows = append(rows, line(ansi.Truncate(labels, innerWidth, "…"), i == m.selected))
+			}
+			nextEntry = i + 1
 		}
-		if m.done && m.loadErr == nil && m.commitCount() > 0 && len(rows) < innerHeight {
+		if m.done && nextEntry == len(m.entries) && m.loadErr == nil && m.commitCount() > 0 && len(rows) < innerHeight {
 			label := ansi.Truncate("--- end ---", innerWidth, "")
 			label = strings.Repeat(" ", max(0, (innerWidth-lipgloss.Width(label))/2)) + label
 			muted := ansi.NewStyle().ForegroundColor(lipgloss.Color("#606060"))

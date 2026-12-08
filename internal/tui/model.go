@@ -482,24 +482,47 @@ func (m Model) visibleEntries() int {
 	return max(1, logHeight-2)
 }
 
+// logRows includes a separate label line only when a commit has visible refs.
+func (entry logEntry) logRows() int {
+	if entry.fullHash != "" {
+		for _, ref := range entry.refs {
+			if ref != "HEAD" || showHeadTag {
+				return 2
+			}
+		}
+	}
+	return 1
+}
+
 func (m *Model) clampViewport() {
 	m.selected = max(0, min(m.selected, len(m.entries)-1))
+	if len(m.entries) == 0 {
+		m.offset = 0
+		return
+	}
 	visible := m.visibleEntries()
-	rows := len(m.entries)
-	showEnd := m.done && m.loadErr == nil && m.commitCount() > 0
-	if showEnd {
-		rows++
+	// Find the last viewport that fits whole entries, including the end label
+	// when it fits alongside the final entry.
+	lastOffset := len(m.entries) - 1
+	used := min(visible, m.entries[lastOffset].logRows())
+	if m.done && m.loadErr == nil && m.commitCount() > 0 && used < visible {
+		used++
 	}
-	m.offset = max(0, min(m.offset, rows-visible))
-	if m.selected < m.offset {
-		m.offset = m.selected
+	for lastOffset > 0 && used+m.entries[lastOffset-1].logRows() <= visible {
+		lastOffset--
+		used += m.entries[lastOffset].logRows()
 	}
-	if m.selected >= m.offset+visible {
-		m.offset = m.selected - visible + 1
+	m.offset = max(0, min(m.offset, lastOffset, m.selected))
+	used = 0
+	for i := m.offset; i <= m.selected; i++ {
+		used += min(visible, m.entries[i].logRows())
 	}
-	// Keep the end label visible beside the final selection, when both fit.
-	if showEnd && m.selected == len(m.entries)-1 && visible > 1 {
-		m.offset = max(m.offset, rows-visible)
+	for used > visible && m.offset < m.selected {
+		used -= min(visible, m.entries[m.offset].logRows())
+		m.offset++
+	}
+	if m.selected == len(m.entries)-1 {
+		m.offset = max(m.offset, lastOffset)
 	}
 }
 
