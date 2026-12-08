@@ -21,6 +21,7 @@ type fileRow struct {
 	depth, hidden      int
 	folder, collapsed  bool
 	staged             bool
+	marked, partial    bool
 	stats              fileStats
 }
 
@@ -31,6 +32,35 @@ func (m *Model) prepareFileRows() {
 		return
 	}
 	m.fileRows = fileTreeRows(m.files, m.collapsed)
+	if m.filesRevision == "" {
+		type counts struct{ marked, total int }
+		folders := make(map[string]counts)
+		for _, file := range m.files {
+			path := file.path
+			for {
+				pos := strings.LastIndexByte(path, '/')
+				if pos < 0 {
+					break
+				}
+				path = path[:pos]
+				count := folders[path]
+				count.total++
+				if m.markedPaths[file.path] {
+					count.marked++
+				}
+				folders[path] = count
+			}
+		}
+		for i := range m.fileRows {
+			row := &m.fileRows[i]
+			row.marked = m.markedPaths[row.path]
+			if row.folder {
+				count := folders[row.path]
+				row.marked = count.total > 0 && count.marked == count.total
+				row.partial = count.marked > 0 && !row.marked
+			}
+		}
+	}
 	m.fileColumns = statsColumns(m.files)
 	m.fileRowsDirty = false
 }
@@ -145,20 +175,36 @@ func statsColumns(files []fileChange) fileStatsColumns {
 	return columns
 }
 
-func withFileStats(text string, stats fileStats, columns fileStatsColumns, width int, bold bool) string {
-	var counts string
+func fileStatsText(stats fileStats, columns fileStatsColumns, bold bool) string {
 	switch {
 	case stats.pending:
-		return text
+		return ""
 	case stats.unavailable:
-		counts = field("unavailable", "#87929A", bold)
+		return field("unavailable", "#87929A", bold)
 	case stats.binary:
-		counts = field("binary", "#87929A", bold)
+		return field("binary", "#87929A", bold)
 	default:
-		counts = field(fmt.Sprintf("%*s", columns.added, fmt.Sprintf("+%d", stats.added)), "#8FD49B", bold) + " " +
+		return field(fmt.Sprintf("%*s", columns.added, fmt.Sprintf("+%d", stats.added)), "#8FD49B", bold) + " " +
 			field(fmt.Sprintf("%*s", columns.removed, fmt.Sprintf("-%d", stats.removed)), "#F08080", bold)
 	}
+}
+
+func withFileStats(text string, stats fileStats, columns fileStatsColumns, width int, bold bool) string {
+	counts := fileStatsText(stats, columns, bold)
+	if counts == "" {
+		return text
+	}
 	return withRowSuffix(text, counts, width)
+}
+
+func fileMark(row fileRow, bold bool) string {
+	marker := " "
+	if row.marked {
+		marker = "✓"
+	} else if row.partial {
+		marker = "−"
+	}
+	return field(marker, "#38BDF8", bold)
 }
 
 func withRowSuffix(text, counts string, width int) string {
@@ -179,11 +225,8 @@ func filesPanel(width, height int, m Model) string {
 	rows := m.fileRows
 	columns := m.fileColumns
 	rendered := make([]string, 0, innerHeight)
-	line := func(text string, selected bool) string {
+	line := func(text string) string {
 		style := lipgloss.NewStyle().Background(background).Foreground(lipgloss.Color("#B0B0B0"))
-		if selected {
-			style = style.Background(lipgloss.Color("#303030"))
-		}
 		return style.Width(innerWidth).MaxWidth(innerWidth).Height(1).MaxHeight(1).
 			Render(ansi.Truncate(text, innerWidth, "…"))
 	}
@@ -197,7 +240,7 @@ func filesPanel(width, height int, m Model) string {
 		message = "No changes"
 	}
 	if message != "" && innerHeight > 0 {
-		rendered = append(rendered, line(message, false))
+		rendered = append(rendered, line(message))
 	} else {
 		for i := m.fileOffset; i < len(rows) && len(rendered) < innerHeight; i++ {
 			row := rows[i]
@@ -219,18 +262,32 @@ func filesPanel(width, height int, m Model) string {
 					color = stagedNameColor
 				}
 				text += field(row.status, fileStatusColor(row.status), selected) + " " + field(cleanText(row.name), color, selected)
-				text = withFileStats(text, row.stats, columns, innerWidth, selected)
 			}
+			suffix := ""
 			if row.collapsed {
-				count := fmt.Sprintf("(%d)", row.hidden)
-				if innerWidth >= len(count)+1 {
-					text = ansi.Truncate(text, innerWidth-len(count)-1, "…")
-					text += strings.Repeat(" ", max(1, innerWidth-ansi.StringWidth(text)-len(count))) + field(count, "#87929A", selected)
+				suffix = field(fmt.Sprintf("(%d)", row.hidden), "#87929A", selected)
+			} else if !row.folder {
+				suffix = fileStatsText(row.stats, columns, selected)
+			}
+			if m.filesRevision == "" {
+				// Reserve the mark cell even on unmarked rows, keeping stats aligned.
+				mark := fileMark(row, selected)
+				if suffix != "" && innerWidth >= ansi.StringWidth(suffix)+6 {
+					suffix = mark + " " + suffix
 				} else {
-					text = field(ansi.Truncate(count, innerWidth, ""), "#87929A", selected)
+					// Drop stats first, never the selection indicator. Even a
+					// one-cell row can still show whether the file is marked.
+					text = ansi.Truncate(text, max(0, innerWidth-2), "…")
+					if innerWidth > 0 {
+						text += strings.Repeat(" ", max(0, innerWidth-ansi.StringWidth(text)-1)) + mark
+					}
+					suffix = ""
 				}
 			}
-			rendered = append(rendered, line(text, selected))
+			if suffix != "" {
+				text = withRowSuffix(text, suffix, innerWidth)
+			}
+			rendered = append(rendered, line(text))
 		}
 	}
 	border := panelOutline(m.focus == focusFiles)

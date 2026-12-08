@@ -153,6 +153,11 @@ func renderCommitDialog(m Model, behind string) (string, *tea.Cursor) {
 		}
 	}
 
+	return renderMessageDialog(m, behind, title, width, height, content, cursor)
+}
+
+func renderMessageDialog(m Model, behind, title string, width, height int, content []string, cursor *tea.Cursor) (string, *tea.Cursor) {
+	inner := max(1, width-6)
 	// Every cell, including padding and borders, has the existing background.
 	// Never use a full SGR reset inside the modal.
 	border := func(text string) string { return dialogAccent + text + dialogText }

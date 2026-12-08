@@ -67,6 +67,8 @@ func renderTopBar(width int, m Model) string {
 			action = "pushing"
 		case "commit":
 			action = "committing"
+		case "stash":
+			action = "stashing"
 		}
 		topStatus = colored(spinnerFrames[m.spinnerFrame]+" "+action, "#56B6C2")
 	case m.upstreamLoading:
@@ -96,7 +98,7 @@ func renderBottomBar(width int, m Model) string {
 	case focusLog:
 		help += " · Tab content · Enter files"
 	case focusFiles:
-		help += " · Tab content · Enter fold · Esc log"
+		help = "? help · Ins mark · S stash · c/C commit · Space stage · j/k move · Enter fold · Tab content · Esc log"
 	case focusDetails:
 		if m.previewFileList() {
 			help += " · Enter diff · Esc log"

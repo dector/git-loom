@@ -42,6 +42,12 @@ type Model struct {
 	operationErrorGeneration         uint64
 	focus, contentOrigin             panelFocus
 	helpOpen                         bool
+	stashOpen                        bool
+	stashDraft                       []rune
+	stashCursor, stashFilesOffset    int
+	stashFiles                       []fileChange
+	stashError                       string
+	markedPaths                      map[string]bool
 	commitOpen, commitConfirm        bool
 	commitAll, commitDraftLoaded     bool
 	commitDraft                      []rune
@@ -174,6 +180,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		commands = append(commands, m.recordOperation(operationRecord{
 			started: msg.started, action: msg.action, err: msg.err,
 		}))
+	case stashResultMsg:
+		m.gitRunning = false
+		commands = append(commands, m.recordOperation(operationRecord{
+			started: msg.started, action: "git stash", output: msg.output, err: msg.err,
+		}))
+		if msg.err != nil {
+			m.stashError = cleanText(msg.err.Error())
+		} else {
+			m.closeStash()
+			m.markedPaths = nil
+			m.fileRowsDirty = true
+		}
+		commands = append(commands, m.refreshRepository())
 	case commitFilesMsg:
 		if msg.requestID == m.commitFilesRequestID {
 			m.commitFilesLoading = false
@@ -267,6 +286,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case filesMsg:
 		if msg.requestID == m.filesRequestID && msg.revision == m.filesRevision {
 			m.files, m.filesErr, m.filesLoading = msg.files, msg.err, false
+			if msg.revision == "" && msg.err == nil {
+				m.pruneMarkedPaths()
+			}
 			m.filesGeneration++
 			m.fileRowsDirty = true
 			m.diffRequested = true
@@ -298,10 +320,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.entries = append(m.entries, msg.entries...)
 		m.loading, m.done, m.loadErr = false, msg.done, msg.err
 	case tea.PasteMsg:
-		if m.commitOpen && !m.commitConfirm && !m.gitRunning {
+		if m.stashOpen && !m.gitRunning {
+			m.insertStashText(msg.String())
+		} else if m.commitOpen && !m.commitConfirm && !m.gitRunning {
 			m.insertCommitText(msg.String())
 		}
 	case tea.KeyPressMsg:
+		if m.stashOpen {
+			commands = append(commands, m.handleStashKey(msg))
+			break
+		}
 		if m.commitOpen {
 			commands = append(commands, m.handleCommitKey(msg))
 			break
@@ -311,9 +339,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch key {
 			case "c", "C", "shift+c", "shift+C":
 				commands = append(commands, m.openCommit(key != "c"))
-				break
+			case "S", "shift+s", "shift+S":
+				m.openStash()
 			}
-			if m.commitOpen {
+			if m.commitOpen || m.stashOpen {
 				break
 			}
 		}
@@ -530,6 +559,8 @@ func (m Model) View() tea.View {
 	view := tea.NewView(renderLayout(m))
 	if m.commitOpen {
 		view.Content, view.Cursor = renderCommitDialog(m, view.Content)
+	} else if m.stashOpen {
+		view.Content, view.Cursor = renderStashDialog(m, view.Content)
 	}
 	view.AltScreen = true
 	return view
