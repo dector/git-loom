@@ -305,13 +305,7 @@ func commitPanelAt(width, height int, m Model, now time.Time) string {
 			rows = append(rows, line(muted.String()+label+ansi.NewStyle().DefaultForegroundColor().String(), false))
 		}
 	}
-	panel := lipgloss.NewStyle().
-		Border(panelBorder(m.focus == focusLog)).
-		BorderForeground(border).
-		BorderBackground(background).
-		Background(background).
-		Width(width).Height(height).
-		Render(strings.Join(rows, "\n"))
+	panel := renderPanelFrame(width, height, rows, m.focus == focusLog)
 	// Replace only the existing top border, keeping the panel dimensions.
 	edge := panelBorder(m.focus == focusLog)
 	titleText := "━╾ Log ╼"
@@ -323,6 +317,32 @@ func commitPanelAt(width, height int, m Model, now time.Time) string {
 		Render(edge.TopLeft + title + strings.Repeat(edge.Top, innerWidth-lipgloss.Width(title)) + edge.TopRight)
 	_, body, _ := strings.Cut(panel, "\n")
 	return top + "\n" + body
+}
+
+// renderPanelFrame assembles final-width, single-line rows without measuring or
+// wrapping them again. Dimensions include the border; missing rows use the
+// existing panel background. Row styles are preserved, including blank cells.
+func renderPanelFrame(width, height int, rows []string, focused bool) string {
+	// Lip Gloss keeps one blank content row even when only the borders fit.
+	// Preserve that minimum for tiny panels; the layout consumes these rows.
+	innerWidth, innerHeight := max(0, width-2), max(1, height-2)
+	edge := panelBorder(focused)
+	style := lipgloss.NewStyle().Foreground(panelOutline(focused)).Background(background)
+	top := style.Render(edge.TopLeft + strings.Repeat(edge.Top, innerWidth) + edge.TopRight)
+	bottom := style.Render(edge.BottomLeft + strings.Repeat(edge.Bottom, innerWidth) + edge.BottomRight)
+	left, right := style.Render(edge.Left), style.Render(edge.Right)
+	blank := lipgloss.NewStyle().Background(background).Render(strings.Repeat(" ", innerWidth))
+
+	framed := make([]string, 0, innerHeight+2)
+	framed = append(framed, top)
+	for i := 0; i < innerHeight; i++ {
+		row := blank
+		if i < len(rows) {
+			row = rows[i]
+		}
+		framed = append(framed, left+row+right)
+	}
+	return strings.Join(append(framed, bottom), "\n")
 }
 
 func relativeTime(now, then time.Time) string {
@@ -373,14 +393,7 @@ func detailPanel(width, height int, m Model) string {
 				Render(ansi.Truncate(text, innerWidth, "…")))
 		}
 	}
-	panel := lipgloss.NewStyle().
-		Border(panelBorder(m.focus == focusDetails)).
-		BorderForeground(panelOutline(m.focus == focusDetails)).
-		BorderBackground(background).
-		Background(background).
-		Width(width).
-		Height(height).
-		Render(strings.Join(rows, "\n"))
+	panel := renderPanelFrame(width, height, rows, m.focus == focusDetails)
 	if innerWidth == 0 || innerHeight == 0 || len(lines) <= innerHeight {
 		return panel
 	}

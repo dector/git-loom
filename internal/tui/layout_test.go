@@ -24,7 +24,7 @@ func renderFixture() Model {
 }
 
 func TestLayoutDimensions(t *testing.T) {
-	for _, size := range [][2]int{{160, 44}, {240, 70}, {80, 24}, {30, 10}, {10, 5}, {5, 5}, {4, 4}, {1, 1}} {
+	for _, size := range [][2]int{{160, 44}, {240, 70}, {80, 24}, {30, 10}, {30, 8}, {10, 7}, {10, 5}, {5, 7}, {5, 6}, {5, 5}, {4, 4}, {1, 1}} {
 		for _, focus := range []panelFocus{focusLog, focusFiles, focusDetails} {
 			for _, mode := range []bool{false, true} {
 				m := renderFixture()
