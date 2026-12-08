@@ -225,8 +225,11 @@ func filesPanel(width, height int, m Model) string {
 	rows := m.fileRows
 	columns := m.fileColumns
 	rendered := make([]string, 0, innerHeight)
-	line := func(text string) string {
+	line := func(text string, selected bool) string {
 		style := lipgloss.NewStyle().Background(background).Foreground(lipgloss.Color("#B0B0B0"))
+		if selected {
+			style = style.Background(lipgloss.Color("#303030"))
+		}
 		return style.Width(innerWidth).MaxWidth(innerWidth).Height(1).MaxHeight(1).
 			Render(ansi.Truncate(text, innerWidth, "…"))
 	}
@@ -240,7 +243,7 @@ func filesPanel(width, height int, m Model) string {
 		message = "No changes"
 	}
 	if message != "" && innerHeight > 0 {
-		rendered = append(rendered, line(message))
+		rendered = append(rendered, line(message, false))
 	} else {
 		for i := m.fileOffset; i < len(rows) && len(rendered) < innerHeight; i++ {
 			row := rows[i]
@@ -287,7 +290,7 @@ func filesPanel(width, height int, m Model) string {
 			if suffix != "" {
 				text = withRowSuffix(text, suffix, innerWidth)
 			}
-			rendered = append(rendered, line(text))
+			rendered = append(rendered, line(text, selected))
 		}
 	}
 	border := panelOutline(m.focus == focusFiles)
