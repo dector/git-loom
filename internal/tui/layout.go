@@ -267,9 +267,6 @@ func commitPanelAt(width, height int, m Model, now time.Time) string {
 				if ref == "HEAD" && !showHeadTag {
 					continue
 				}
-				if refText != "" {
-					refText += " "
-				}
 				chip := ansi.NewStyle().ForegroundColor(background).BackgroundColor(lipgloss.Color(nodeColor))
 				if i == m.selected {
 					chip = chip.Bold()
@@ -307,7 +304,7 @@ func commitPanelAt(width, height int, m Model, now time.Time) string {
 				if nodeIndex := strings.Index(entry.graph, "*"); nodeIndex >= 0 {
 					indent = lipgloss.Width(entry.graph[:nodeIndex])
 				}
-				labels := strings.Repeat(" ", indent) + span("╰─ ", nodeColor) + refText
+				labels := strings.Repeat(" ", indent) + span("╰─", nodeColor) + refText
 				rows = append(rows, line(ansi.Truncate(labels, innerWidth, "…"), i == m.selected))
 			}
 			nextEntry = i + 1
