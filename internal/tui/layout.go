@@ -18,6 +18,16 @@ var (
 	outline    = lipgloss.Color("#3E484F")
 )
 
+func panelBorder(active bool) lipgloss.Border {
+	if active {
+		return lipgloss.RoundedBorder()
+	}
+	border := lipgloss.ThickBorder()
+	border.TopLeft, border.TopRight = "╭", "╮"
+	border.BottomLeft, border.BottomRight = "╰", "╯"
+	return border
+}
+
 func renderLayout(m Model) string {
 	width, height := m.width, m.height
 	if width <= 0 || height <= 0 {
@@ -316,16 +326,21 @@ func commitPanel(width, height int, m Model) string {
 		}
 	}
 	panel := lipgloss.NewStyle().
-		Border(lipgloss.NormalBorder()).
+		Border(panelBorder(m.focus == focusLog)).
 		BorderForeground(border).
 		BorderBackground(background).
 		Background(background).
 		Width(width).Height(height).
 		Render(strings.Join(rows, "\n"))
 	// Replace only the existing top border, keeping the panel dimensions.
-	title := ansi.Truncate("──| Log |", innerWidth, "")
+	edge := panelBorder(m.focus == focusLog)
+	titleText := "━╾ Log ╼"
+	if m.focus == focusLog {
+		titleText = "── Log ─"
+	}
+	title := ansi.Truncate(titleText, innerWidth, "")
 	top := lipgloss.NewStyle().Foreground(border).Background(background).
-		Render("┌" + title + strings.Repeat("─", innerWidth-lipgloss.Width(title)) + "┐")
+		Render(edge.TopLeft + title + strings.Repeat(edge.Top, innerWidth-lipgloss.Width(title)) + edge.TopRight)
 	_, body, _ := strings.Cut(panel, "\n")
 	return top + "\n" + body
 }
@@ -379,7 +394,7 @@ func detailPanel(width, height int, m Model) string {
 		}
 	}
 	panel := lipgloss.NewStyle().
-		Border(lipgloss.NormalBorder()).
+		Border(panelBorder(m.focus == focusDetails)).
 		BorderForeground(panelOutline(m.focus == focusDetails)).
 		BorderBackground(background).
 		Background(background).

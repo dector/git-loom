@@ -153,7 +153,7 @@ func helpPanel(width, height int, focus panelFocus) string {
 			Render(ansi.Truncate(line, innerWidth, "…")))
 	}
 	return lipgloss.NewStyle().
-		Border(lipgloss.NormalBorder()).
+		Border(panelBorder(true)).
 		BorderForeground(panelOutline(true)).BorderBackground(background).
 		Background(background).Width(width).Height(height).
 		Render(strings.Join(rows, "\n"))
