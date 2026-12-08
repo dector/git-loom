@@ -142,6 +142,19 @@ func (m *Model) handleCommitKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	switch key {
+	case "ctrl+c":
+		if len(m.commitDraft) > 0 {
+			m.commitClearedDraft = append([]rune(nil), m.commitDraft...)
+			m.commitClearedCursor = m.commitCursor
+			m.commitDraft, m.commitCursor = nil, 0
+			m.commitError = ""
+		}
+	case "ctrl+shift+c", "ctrl+shift+C":
+		if m.commitClearedDraft != nil {
+			m.commitDraft, m.commitCursor = m.commitClearedDraft, m.commitClearedCursor
+			m.commitClearedDraft, m.commitClearedCursor = nil, 0
+			m.commitError = ""
+		}
 	case "ctrl+enter":
 		if m.commitFilesLoading || m.commitFilesError != "" {
 			m.commitError = "File status is not ready. Close and reopen the dialog to retry."

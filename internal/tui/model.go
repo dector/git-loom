@@ -45,6 +45,8 @@ type Model struct {
 	commitAll, commitDraftLoaded     bool
 	commitDraft                      []rune
 	commitCursor                     int
+	commitClearedDraft               []rune
+	commitClearedCursor              int
 	commitError                      string
 	commitFiles                      []commitFile
 	commitFilesLoading               bool
@@ -179,6 +181,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.commitOpen = false
 			m.commitDraft, m.commitCursor = nil, 0
+			m.commitClearedDraft, m.commitClearedCursor = nil, 0
 			if msg.draftErr != nil {
 				commands = append(commands, m.recordOperation(operationRecord{
 					started: msg.started, action: "clear commit draft", err: msg.draftErr,
