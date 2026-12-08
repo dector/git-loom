@@ -267,16 +267,15 @@ func commitPanelAt(width, height int, m Model, now time.Time) string {
 				if ref == "HEAD" && !showHeadTag {
 					continue
 				}
-				if ref == "HEAD" || ref == "trunk" || strings.HasPrefix(ref, "origin/") {
-					chip := ansi.NewStyle().ForegroundColor(background).BackgroundColor(lipgloss.Color("#38BDF8"))
-					if i == m.selected {
-						chip = chip.Bold()
-					}
-					restore := ansi.NewStyle().Normal().DefaultForegroundColor().BackgroundColor(rowBackground)
-					refText += " " + chip.String() + " " + ref + " " + restore.String()
-				} else {
-					refText += " " + span("("+ref+")", "#8ED5FF")
+				if refText != "" {
+					refText += " "
 				}
+				chip := ansi.NewStyle().ForegroundColor(background).BackgroundColor(lipgloss.Color("#38BDF8"))
+				if i == m.selected {
+					chip = chip.Bold()
+				}
+				restore := ansi.NewStyle().Normal().DefaultForegroundColor().BackgroundColor(rowBackground)
+				refText += span("▐", "#38BDF8") + chip.String() + ref + restore.String() + span("▌", "#38BDF8")
 			}
 			if entry.fullHash == "" {
 				workingColor := "#B39A78"
@@ -303,9 +302,12 @@ func commitPanelAt(width, height int, m Model, now time.Time) string {
 			}
 			rows = append(rows, line(ansi.Truncate(text, innerWidth, "…"), i == m.selected))
 			if entry.logRows() == 2 && len(rows) < innerHeight {
-				// Align labels with the subject, but leave room at narrow widths.
-				indent := min(lipgloss.Width(graph)+lipgloss.Width(entry.hash)+2, max(0, innerWidth-8))
-				labels := strings.Repeat(" ", indent) + strings.TrimPrefix(refText, " ")
+				// Keep the hook beneath this commit's node, including nested lanes.
+				indent := 0
+				if nodeIndex := strings.Index(entry.graph, "*"); nodeIndex >= 0 {
+					indent = lipgloss.Width(entry.graph[:nodeIndex])
+				}
+				labels := strings.Repeat(" ", indent) + span("╰─ ", "#38BDF8") + refText
 				rows = append(rows, line(ansi.Truncate(labels, innerWidth, "…"), i == m.selected))
 			}
 			nextEntry = i + 1
