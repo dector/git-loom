@@ -64,7 +64,7 @@ func readFiles(ctx context.Context, repo *git.Repository, revision string) files
 	if err := ctx.Err(); err != nil {
 		return filesMsg{revision: revision, err: err}
 	}
-	result := readFileList(repo, revision)
+	result := readFileList(ctx, repo, revision)
 	if result.err == nil {
 		result.processor = newFileDiffProcessor(ctx, repo, revision, result.files)
 		paths := make([]string, len(result.files))
@@ -82,15 +82,23 @@ func readFiles(ctx context.Context, repo *git.Repository, revision string) files
 	return result
 }
 
-func readFileList(repo *git.Repository, revision string) filesMsg {
+func readFileList(ctx context.Context, repo *git.Repository, revision string) filesMsg {
 	result := filesMsg{revision: revision}
-	var err error
-	if revision == "" {
-		result.files, err = workingFiles(repo)
-	} else {
-		result.files, err = commitFiles(repo, revision)
+	if err := ctx.Err(); err != nil {
+		result.err = err
+		return result
 	}
-	result.err = err
+	if revision == "" {
+		result.files, result.err = workingFiles(ctx, repo)
+	} else {
+		result.files, result.err = commitFiles(ctx, repo, revision)
+	}
+	if err := ctx.Err(); err != nil {
+		result.files, result.err = nil, err
+	}
+	if result.err != nil {
+		return result
+	}
 	for i := range result.files {
 		result.files[i].stats.pending = true
 	}
@@ -98,13 +106,22 @@ func readFileList(repo *git.Repository, revision string) filesMsg {
 	return result
 }
 
-func commitFiles(repo *git.Repository, revision string) ([]fileChange, error) {
+func commitFiles(ctx context.Context, repo *git.Repository, revision string) ([]fileChange, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	commit, err := repo.CommitObject(plumbing.NewHash(revision))
 	if err != nil {
 		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	tree, err := commit.Tree()
 	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	var parentTree *object.Tree
@@ -113,17 +130,23 @@ func commitFiles(repo *git.Repository, revision string) ([]fileChange, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		parentTree, err = parent.Tree()
 		if err != nil {
 			return nil, err
 		}
 	}
-	changes, err := object.DiffTree(parentTree, tree)
+	changes, err := object.DiffTreeContext(ctx, parentTree, tree)
 	if err != nil {
 		return nil, err
 	}
 	var files []fileChange
 	for _, change := range changes {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		action, err := change.Action()
 		if err != nil {
 			return nil, err
@@ -140,13 +163,24 @@ func commitFiles(repo *git.Repository, revision string) ([]fileChange, error) {
 	return files, nil
 }
 
-func workingFiles(repo *git.Repository) ([]fileChange, error) {
+func workingFiles(ctx context.Context, repo *git.Repository) ([]fileChange, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	worktree, err := repo.Worktree()
 	if err != nil {
 		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// StatusWithOptions has no context support. Stop before further work if
+	// the selection changed while the status scan was running.
 	status, err := worktree.StatusWithOptions(git.StatusOptions{Strategy: git.Preload})
 	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	var headTree *object.Tree
@@ -165,6 +199,9 @@ func workingFiles(repo *git.Repository) ([]fileChange, error) {
 	}
 	var files []fileChange
 	for path, state := range status {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if state.Staging == git.Unmodified && state.Worktree == git.Unmodified {
 			continue
 		}

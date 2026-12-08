@@ -74,6 +74,7 @@ type Model struct {
 	filesLoading                     bool
 	filesErr                         error
 	filesRequestID                   uint64
+	cancelFiles                      context.CancelFunc
 	fileDiffs                        *fileDiffProcessor
 	fileSelected, fileOffset         int
 	previewSelected                  int
@@ -105,11 +106,17 @@ func (m Model) Init() tea.Cmd {
 	return tea.Batch(m.loadBatch(), m.loadWorking(), m.checkUpstream(), spinnerTick(m.spinnerGeneration))
 }
 
-func (m Model) loadFiles() tea.Cmd {
+func (m *Model) loadFiles() tea.Cmd {
 	revision := m.entries[m.selected].fullHash
 	repo, requestID := m.history.repo, m.filesRequestID
+	ctx, cancel := context.WithCancel(context.Background())
+	m.cancelFiles = cancel
 	return func() tea.Msg {
-		result := readFileList(repo, revision)
+		defer cancel()
+		result := readFileList(ctx, repo, revision)
+		if ctx.Err() != nil {
+			return nil
+		}
 		result.requestID = requestID
 		return result
 	}
@@ -329,6 +336,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if quit {
+			if m.cancelFiles != nil {
+				m.cancelFiles()
+			}
 			m.cancelWorking()
 			if m.fileDiffs != nil {
 				m.fileDiffs.cancel()
@@ -340,6 +350,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if len(m.entries) > 0 {
 		revision := m.entries[m.selected].fullHash
 		if revision != m.filesRevision || refreshFiles {
+			if m.cancelFiles != nil {
+				m.cancelFiles()
+				m.cancelFiles = nil
+			}
 			if revision != m.filesRevision {
 				m.fileSelected, m.fileOffset, m.collapsed = 0, 0, nil
 				m.fileRowsDirty = true
@@ -369,6 +383,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	} else {
+		if m.cancelFiles != nil {
+			m.cancelFiles()
+			m.cancelFiles = nil
+		}
 		m.filesRequestID++
 		if m.fileDiffs != nil {
 			m.fileDiffs.cancel()
