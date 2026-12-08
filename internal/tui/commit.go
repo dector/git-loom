@@ -76,7 +76,7 @@ func saveCommitDraft(repo *git.Repository, text string) error {
 	return fs.Rename(name, commitDraftPath)
 }
 
-func (m *Model) openCommit(all bool) {
+func (m *Model) openCommit(all bool) tea.Cmd {
 	m.commitOpen, m.commitConfirm, m.commitAll = true, all, all
 	m.commitError = ""
 	m.prefix, m.pendingG = "", [3]bool{}
@@ -90,6 +90,8 @@ func (m *Model) openCommit(all bool) {
 			m.commitDraftLoaded = true
 		}
 	}
+	m.commitFilesOffset = 0
+	return m.loadCommitFiles()
 }
 
 func normalizeCommitText(text string) string {
@@ -140,7 +142,11 @@ func (m *Model) handleCommitKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	switch key {
-	case "enter":
+	case "ctrl+enter":
+		if m.commitFilesLoading || m.commitFilesError != "" {
+			m.commitError = "File status is not ready. Close and reopen the dialog to retry."
+			return nil
+		}
 		text := strings.TrimSpace(string(m.commitDraft))
 		if text == "" || strings.TrimSpace(strings.SplitN(string(m.commitDraft), "\n", 2)[0]) == "" {
 			m.commitError = "Write a commit subject on the first line."
@@ -152,8 +158,12 @@ func (m *Model) handleCommitKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		m.gitRunning, m.gitAction, m.commitError = true, "commit", ""
 		return m.runCommit(text)
-	case "shift+enter", "ctrl+j":
+	case "enter", "shift+enter", "ctrl+j":
 		m.insertCommitText("\n")
+	case "pgdown":
+		m.commitFilesOffset = min(max(0, len(m.commitFiles)-1), m.commitFilesOffset+1)
+	case "pgup":
+		m.commitFilesOffset = max(0, m.commitFilesOffset-1)
 	case "left":
 		m.commitCursor = max(0, m.commitCursor-1)
 	case "right":

@@ -33,10 +33,6 @@ func renderLayout(m Model) string {
 	if width <= 0 || height <= 0 {
 		return ""
 	}
-	if m.commitOpen {
-		return renderCommitDialog(m)
-	}
-
 	canvas := lipgloss.NewStyle().Background(background).Foreground(lipgloss.Color("#B0B0B0")).Width(width).Height(height)
 	if width < 5 || height < 5 {
 		return canvas.Render("")

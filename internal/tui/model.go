@@ -46,6 +46,11 @@ type Model struct {
 	commitDraft                      []rune
 	commitCursor                     int
 	commitError                      string
+	commitFiles                      []commitFile
+	commitFilesLoading               bool
+	commitFilesError                 string
+	commitFilesRequestID             uint64
+	commitFilesOffset                int
 	focusMode                        bool
 	detailOffset                     int
 	detailContent                    []detailLine
@@ -154,6 +159,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		commands = append(commands, m.recordOperation(operationRecord{
 			started: msg.started, action: msg.action, err: msg.err,
 		}))
+	case commitFilesMsg:
+		if msg.requestID == m.commitFilesRequestID {
+			m.commitFilesLoading = false
+			m.commitFiles = msg.files
+			if msg.err != nil {
+				m.commitFilesError = cleanText(msg.err.Error())
+			}
+		}
 	case commitResultMsg:
 		m.gitRunning = false
 		commands = append(commands, m.recordOperation(operationRecord{
@@ -161,6 +174,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}))
 		if msg.err != nil {
 			m.commitError = cleanText(msg.err.Error())
+			commands = append(commands, m.loadCommitFiles())
 		} else {
 			m.commitOpen = false
 			m.commitDraft, m.commitCursor = nil, 0
@@ -280,7 +294,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.gitRunning && !m.helpOpen && !m.operationsOpen && m.prefix == "" && m.selectedWorkingRow() {
 			switch key {
 			case "c", "C", "shift+c", "shift+C":
-				m.openCommit(key != "c")
+				commands = append(commands, m.openCommit(key != "c"))
 				break
 			}
 			if m.commitOpen {
@@ -464,6 +478,9 @@ func (m *Model) clampViewport() {
 
 func (m Model) View() tea.View {
 	view := tea.NewView(renderLayout(m))
+	if m.commitOpen {
+		view.Content, view.Cursor = renderCommitDialog(m, view.Content)
+	}
 	view.AltScreen = true
 	return view
 }
