@@ -100,13 +100,7 @@ func (m Model) loadFileStats() tea.Cmd {
 		paths[i] = file.path
 	}
 	return func() tea.Msg {
-		stats := make([]fileStats, len(paths))
-		for i, path := range paths {
-			if processor.ctx.Err() != nil {
-				return nil
-			}
-			stats[i], _ = processor.process(path)
-		}
+		stats := processor.processBatch(paths)
 		if processor.ctx.Err() != nil {
 			return nil
 		}

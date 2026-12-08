@@ -68,6 +68,8 @@ func (p filePatch) IsBinary() bool                 { return p.binary }
 func (p filePatch) FilePatches() []fdiff.FilePatch { return []fdiff.FilePatch{p} }
 func (p filePatch) Message() string                { return "" }
 
+const fileDiffWorkers = 4
+
 // A processor belongs to one displayed file-list generation. Its entries are
 // fixed at construction, so concurrent stats/preview commands can share them.
 // Only that batch is retained; navigation and refresh replace the processor.
@@ -78,6 +80,7 @@ type fileDiffProcessor struct {
 	repo     *git.Repository
 	revision string
 	files    map[string]*processedFileDiff
+	slots    chan struct{}
 }
 
 type processedFileDiff struct {
@@ -88,7 +91,7 @@ type processedFileDiff struct {
 
 func newFileDiffProcessor(ctx context.Context, repo *git.Repository, revision string, files []fileChange) *fileDiffProcessor {
 	ctx, cancel := context.WithCancel(ctx)
-	processor := &fileDiffProcessor{ctx: ctx, cancel: cancel, repo: repo, revision: revision, files: make(map[string]*processedFileDiff, len(files))}
+	processor := &fileDiffProcessor{ctx: ctx, cancel: cancel, repo: repo, revision: revision, files: make(map[string]*processedFileDiff, len(files)), slots: make(chan struct{}, fileDiffWorkers)}
 	for _, file := range files {
 		processor.files[file.path] = &processedFileDiff{}
 	}
@@ -104,9 +107,47 @@ func (p *fileDiffProcessor) process(path string) (fileStats, diffMsg) {
 		return fileStats{unavailable: true}, diffMsg{err: errors.New("file is not in the current file list")}
 	}
 	entry.once.Do(func() {
-		entry.stats, entry.preview = processFileDiff(p.ctx, p.repo, p.revision, path)
+		// Preview requests share the same concurrency limit as batch workers.
+		select {
+		case p.slots <- struct{}{}:
+			defer func() { <-p.slots }()
+			entry.stats, entry.preview = processFileDiff(p.ctx, p.repo, p.revision, path)
+		case <-p.ctx.Done():
+			entry.stats, entry.preview = fileStats{unavailable: true}, diffMsg{err: p.ctx.Err()}
+		}
 	})
 	return entry.stats, entry.preview
+}
+
+// Each worker writes a separate result index. Return only after all workers
+// finish so callers never observe a partially updated stats slice.
+func (p *fileDiffProcessor) processBatch(paths []string) []fileStats {
+	stats := make([]fileStats, len(paths))
+	jobs := make(chan int)
+	var workers sync.WaitGroup
+	for range min(fileDiffWorkers, len(paths)) {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for i := range jobs {
+				if p.ctx.Err() != nil {
+					return
+				}
+				stats[i], _ = p.process(paths[i])
+			}
+		}()
+	}
+feed:
+	for i := range paths {
+		select {
+		case jobs <- i:
+		case <-p.ctx.Done():
+			break feed
+		}
+	}
+	close(jobs)
+	workers.Wait()
+	return stats
 }
 
 func processFileDiff(ctx context.Context, repo *git.Repository, revision, path string) (fileStats, diffMsg) {

@@ -66,11 +66,13 @@ func readFiles(ctx context.Context, repo *git.Repository, revision string) files
 	result := readFileList(repo, revision)
 	if result.err == nil {
 		result.processor = newFileDiffProcessor(ctx, repo, revision, result.files)
+		paths := make([]string, len(result.files))
+		for i, file := range result.files {
+			paths[i] = file.path
+		}
+		stats := result.processor.processBatch(paths)
 		for i := range result.files {
-			if result.processor.ctx.Err() != nil {
-				break
-			}
-			result.files[i].stats, _ = result.processor.process(result.files[i].path)
+			result.files[i].stats = stats[i]
 		}
 	}
 	if err := ctx.Err(); err != nil {
