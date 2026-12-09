@@ -16,12 +16,18 @@ type Snapshot struct {
 	Revision      string
 	History       history.Reader
 	Files         vcp.FileReader
+	PushBranch    BranchSync    // Optional.
+	PullBranch    BranchSync    // Optional.
 	StashFiles    Stasher       // Optional.
 	Committer     Committer     // Optional.
 	StageFiles    Stager        // Optional.
 	ReadUpstream  UpstreamCheck // Optional. Uses cached refs only.
 	FetchUpstream UpstreamCheck // Optional. Fetches before reading status.
 }
+
+// BranchSync pushes or pulls the current branch. Output can be available even
+// when the operation fails.
+type BranchSync func(context.Context) (output string, err error)
 
 // Stasher stashes selected files, including untracked files. Paths are literal,
 // worktree-relative filenames. Output can be available even when err is set.

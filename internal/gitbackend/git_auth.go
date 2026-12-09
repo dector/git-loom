@@ -14,10 +14,10 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// NetworkAuth never invokes ssh or a shell. Explicit identities are exclusive;
+// networkAuth never invokes ssh or a shell. Explicit identities are exclusive;
 // otherwise go-git's default SSH transport may use the agent. Host key checking
 // remains go-git's known_hosts checking, with no insecure callback installed.
-func NetworkAuth(repo *git.Repository, remoteURL string) (transport.AuthMethod, error) {
+func networkAuth(repo *git.Repository, remoteURL string) (transport.AuthMethod, error) {
 	endpoint, err := transport.NewEndpoint(remoteURL)
 	if err != nil {
 		return nil, err

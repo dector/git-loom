@@ -44,9 +44,11 @@ func openLocalRepo(directory string) (repository.Snapshot, error) {
 	}
 	return repository.Snapshot{
 		Directory: directory, Revision: revision,
-		History:   NewHistory(r),
-		Files:     NewFileReader(r),
-		Committer: localCommitter{repo: r},
+		History:    NewHistory(r),
+		Files:      NewFileReader(r),
+		Committer:  localCommitter{repo: r},
+		PushBranch: branchSync(directory, pushCurrentBranch),
+		PullBranch: branchSync(directory, pullCurrentBranch),
 		StashFiles: func(ctx context.Context, paths []string, message string) (string, error) {
 			worktree, err := r.Worktree()
 			if err != nil {

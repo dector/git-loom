@@ -28,7 +28,7 @@ func UpstreamStatus(ctx context.Context, repo *git.Repository, cfg *config.Confi
 	if branch == nil || branch.Remote == "" || branch.Merge == "" {
 		return TrackingStatus{}, nil
 	}
-	upstream, err := UpstreamReference(repo, cfg, branch)
+	upstream, err := upstreamReference(repo, cfg, branch)
 	if err != nil {
 		return TrackingStatus{}, nil
 	}
@@ -39,8 +39,8 @@ func UpstreamStatus(ctx context.Context, repo *git.Repository, cfg *config.Confi
 	return TrackingStatus{Ahead: ahead, Behind: behind, Known: true}, nil
 }
 
-// UpstreamReference resolves the configured upstream using local refs only.
-func UpstreamReference(repo *git.Repository, cfg *config.Config, branch *config.Branch) (*plumbing.Reference, error) {
+// upstreamReference resolves the configured upstream using local refs only.
+func upstreamReference(repo *git.Repository, cfg *config.Config, branch *config.Branch) (*plumbing.Reference, error) {
 	if branch.Remote == "." {
 		return repo.Reference(branch.Merge, true)
 	}

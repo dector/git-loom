@@ -16,7 +16,7 @@ import (
 func checkUpstream(parent context.Context, directory string, fetch bool) repository.UpstreamResult {
 	var result repository.UpstreamResult
 	started := time.Now()
-	repo, err := OpenNetworkRepository(directory)
+	repo, err := openNetworkRepository(directory)
 	if err != nil {
 		result.Operations = append(result.Operations, repository.Operation{Started: started, Action: "read Git config", Err: err})
 		return result
@@ -37,7 +37,7 @@ func checkUpstream(parent context.Context, directory string, fetch bool) reposit
 			ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 			started := time.Now()
 			var output bytes.Buffer
-			err := FetchRemote(ctx, repo, name, &output)
+			err := fetchRemote(ctx, repo, name, &output)
 			if errors.Is(err, git.NoErrAlreadyUpToDate) {
 				err = nil
 			}

@@ -193,7 +193,7 @@ func (m *Model) clampDetailsViewport() {
 	m.detailOffset = max(0, min(m.detailOffset, len(lines)-visible))
 }
 
-func helpPanel(width, height int, focus panelFocus, canStage, canCommit, canStash bool) string {
+func helpPanel(width, height int, focus panelFocus, actions helpActions) string {
 	innerWidth, innerHeight := max(0, width-2), max(0, height-2)
 	name := "Log"
 	switch focus {
@@ -202,8 +202,19 @@ func helpPanel(width, height int, focus panelFocus, canStage, canCommit, canStas
 	case focusDetails:
 		name = "Content"
 	}
-	lines := []string{"Help — " + name, "", "Global", "q, Ctrl+C: quit", "Ctrl+R: refresh local info and fetch all remotes", ",gP: git push", ",gp: git pull", ",L: logs (latest 100)", ",zf: toggle Focus mode", "Esc: cancel prefix", "?: toggle help", "Shift+W: toggle preview soft-wrap", "", name}
-	lines = append(lines, panelHelp(focus, canStage, canCommit, canStash)...)
+	refresh := "Ctrl+R: refresh repository info"
+	if actions.fetch {
+		refresh = "Ctrl+R: refresh local info and fetch all remotes"
+	}
+	lines := []string{"Help — " + name, "", "Global", "q, Ctrl+C: quit", refresh}
+	if actions.push {
+		lines = append(lines, ",gP: git push")
+	}
+	if actions.pull {
+		lines = append(lines, ",gp: git pull")
+	}
+	lines = append(lines, ",L: logs (latest 100)", ",zf: toggle Focus mode", "Esc: cancel prefix", "?: toggle help", "Shift+W: toggle preview soft-wrap", "", name)
+	lines = append(lines, panelHelp(focus, actions)...)
 	lines = append(lines, "", "?, Esc: close help")
 	var rows []string
 	for _, line := range lines[:min(len(lines), innerHeight)] {

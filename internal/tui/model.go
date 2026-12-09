@@ -22,7 +22,6 @@ type Model struct {
 	renderCache                      *renderCache
 	width, height                    int
 	repository, revision             string
-	directory                        string
 	openRepo                         repository.Opener
 	readUpstream, fetchUpstream      repository.UpstreamCheck
 	upstreamChecking                 bool
@@ -41,6 +40,7 @@ type Model struct {
 	selected, offset                 int
 	pendingG                         [3]bool
 	prefix                           string
+	pushBranch, pullBranch           repository.BranchSync
 	gitRequested, gitAction          string
 	gitRunning                       bool
 	operations                       []operationRecord
@@ -115,7 +115,8 @@ func New(openRepo repository.Opener) (Model, error) {
 		renderCache:    &renderCache{},
 		workingContext: ctx, cancelWorking: cancel,
 		repository: cleanText(compactPath(repo.Directory)), revision: cleanText(repo.Revision),
-		openRepo: openRepo, directory: repo.Directory, fileReader: repo.Files,
+		openRepo: openRepo, fileReader: repo.Files,
+		pushBranch: repo.PushBranch, pullBranch: repo.PullBranch,
 		history: repo.History, loading: true, softWrap: true,
 		stageFiles: repo.StageFiles, committer: repo.Committer, stasher: repo.StashFiles,
 		readUpstream: repo.ReadUpstream, fetchUpstream: repo.FetchUpstream,
@@ -297,6 +298,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.commitOpen = false
 		}
 		m.readUpstream, m.fetchUpstream = msg.repository.ReadUpstream, msg.repository.FetchUpstream
+		m.pushBranch, m.pullBranch = msg.repository.PushBranch, msg.repository.PullBranch
 		m.repository = cleanText(compactPath(msg.repository.Directory))
 		m.revision = cleanText(msg.repository.Revision)
 		m.replaceEntries(msg.batch.entries, msg.working)
@@ -388,11 +390,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			commands = append(commands, m.toggleStaging())
 		}
 		if m.gitRequested != "" {
-			if !m.gitRunning {
-				m.gitRunning = true
-				m.gitAction = m.gitRequested
-				commands = append(commands, m.runGitOperation(m.gitRequested))
-			}
+			commands = append(commands, m.startGitOperation(m.gitRequested))
 			m.gitRequested = ""
 		}
 		if msg.String() == "ctrl+r" && !inPrefix {
