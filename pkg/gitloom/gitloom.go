@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"gitloom/internal/gitbackend"
 	"gitloom/internal/tui"
 	"gitloom/pkg/vcp"
 )
@@ -15,7 +16,11 @@ func New(source vcp.Source) (tea.Model, error) {
 	case vcp.Git:
 		switch backend := source.Backend.(type) {
 		case vcp.Local:
-			model, err := tui.New(backend.Path)
+			openRepo, err := gitbackend.LocalOpener(backend.Path)
+			if err != nil {
+				return nil, err
+			}
+			model, err := tui.New(openRepo)
 			if err != nil {
 				return nil, err
 			}

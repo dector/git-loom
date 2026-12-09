@@ -7,6 +7,7 @@ import (
 	git "github.com/go-git/go-git/v5"
 
 	"gitloom/internal/history"
+	"gitloom/internal/repository"
 	"gitloom/pkg/vcp"
 )
 
@@ -23,6 +24,7 @@ type Model struct {
 	width, height                    int
 	repository, revision             string
 	directory                        string
+	openRepo                         repository.Opener
 	ahead, behind                    int
 	upstreamLoading                  bool
 	spinnerFrame                     int
@@ -100,8 +102,8 @@ type Model struct {
 	diffRequestID                    uint64
 }
 
-func New(path string) (Model, error) {
-	repo, err := openLocalRepo(path)
+func New(openRepo repository.Opener) (Model, error) {
+	repo, err := openRepo()
 	if err != nil {
 		return Model{}, err
 	}
@@ -109,9 +111,9 @@ func New(path string) (Model, error) {
 	return Model{
 		renderCache:    &renderCache{},
 		workingContext: ctx, cancelWorking: cancel,
-		repository: cleanText(compactPath(repo.name)), revision: cleanText(repo.revision),
-		directory: repo.name, fileReader: repo.files, localRepo: repo.localRepo,
-		history: repo.history, loading: true, softWrap: true, upstreamLoading: true,
+		repository: cleanText(compactPath(repo.Directory)), revision: cleanText(repo.Revision),
+		openRepo: openRepo, directory: repo.Directory, fileReader: repo.Files, localRepo: repo.LocalRepo,
+		history: repo.History, loading: true, softWrap: true, upstreamLoading: true,
 		entries:      []logEntry{{subject: "· Uncommitted changes"}},
 		filesLoading: true,
 	}, nil
@@ -249,8 +251,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		commands = append(commands, m.refreshRepository())
 	case repositoryRefreshMsg:
 		if msg.requestID != m.refreshRequestID {
-			if msg.repository.history != nil {
-				msg.repository.history.Close()
+			if msg.repository.History != nil {
+				msg.repository.History.Close()
 			}
 			break
 		}
@@ -269,12 +271,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			break
 		}
 		m.history.Close()
-		m.history = msg.repository.history
+		m.history = msg.repository.History
 		m.historyGeneration++
-		m.localRepo = msg.repository.localRepo
-		m.fileReader = msg.repository.files
-		m.repository = cleanText(compactPath(msg.repository.name))
-		m.revision = cleanText(msg.repository.revision)
+		m.localRepo = msg.repository.LocalRepo
+		m.fileReader = msg.repository.Files
+		m.repository = cleanText(compactPath(msg.repository.Directory))
+		m.revision = cleanText(msg.repository.Revision)
 		m.replaceEntries(msg.batch.entries, msg.working)
 		workingSnapshot = &msg.working
 		m.loading, m.done, m.loadErr = false, msg.batch.done, msg.batch.err

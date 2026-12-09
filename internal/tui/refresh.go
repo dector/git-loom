@@ -4,11 +4,13 @@ import (
 	"context"
 
 	tea "charm.land/bubbletea/v2"
+
+	"gitloom/internal/repository"
 )
 
 type repositoryRefreshMsg struct {
 	requestID  uint64
-	repository repository
+	repository repository.Snapshot
 	batch      batchMsg
 	working    filesMsg
 	err        error
@@ -25,19 +27,19 @@ func (m *Model) refreshRepository() tea.Cmd {
 	ctx := m.workingContext
 	m.refreshRequestID++
 	requestID, count := m.refreshRequestID, max(1, m.commitCount())
-	directory := m.directory
+	openRepo := m.openRepo
 	return func() tea.Msg {
 		if ctx.Err() != nil {
 			return nil
 		}
-		repo, err := openLocalRepo(directory)
+		repo, err := openRepo()
 		result := repositoryRefreshMsg{requestID: requestID, repository: repo, err: err}
 		if err != nil {
 			return result
 		}
-		result.working = readFiles(ctx, repo.files, "")
+		result.working = readFiles(ctx, repo.Files, "")
 		for len(result.batch.entries) < count && ctx.Err() == nil {
-			batch := readHistoryBatch(ctx, repo.history)
+			batch := readHistoryBatch(ctx, repo.History)
 			result.batch.entries = append(result.batch.entries, batch.entries...)
 			result.batch.done, result.batch.err = batch.done, batch.err
 			if batch.done || batch.err != nil {
@@ -45,7 +47,7 @@ func (m *Model) refreshRepository() tea.Cmd {
 			}
 		}
 		if ctx.Err() != nil {
-			repo.history.Close()
+			repo.History.Close()
 			return nil
 		}
 		return result
