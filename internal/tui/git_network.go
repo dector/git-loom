@@ -19,6 +19,9 @@ import (
 func init() {
 	// The default file transport runs git-upload-pack/git-receive-pack binaries.
 	client.InstallProtocol("file", localRepositoryTransport{})
+	// Route only explicitly marked operations around go-git's SSH config
+	// reader. Unmarked operations retain the normal SSH transport.
+	client.InstallProtocol("ssh", networkSSHTransport{fallback: client.Protocols["ssh"]})
 }
 
 type localRepositoryTransport struct{}

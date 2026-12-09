@@ -58,9 +58,23 @@ func networkAuth(repo *git.Repository, remoteURL string) (transport.AuthMethod, 
 	}
 	var identity string
 	identitiesOnly := false
+	noConfig := false
 	for i := 1; i < len(words); i++ {
 		word := words[i]
 		switch {
+		case strings.HasPrefix(word, "-F"):
+			value := strings.TrimPrefix(word, "-F")
+			if value == "" {
+				i++
+				if i == len(words) {
+					return nil, fmt.Errorf("SSH -F requires a config path")
+				}
+				value = words[i]
+			}
+			if value != "/dev/null" {
+				return nil, fmt.Errorf("unsupported SSH config path %q: only -F /dev/null is supported", value)
+			}
+			noConfig = true
 		case word == "-i" || strings.HasPrefix(word, "-i"):
 			value := strings.TrimPrefix(word, "-i")
 			if value == "" {
@@ -111,6 +125,9 @@ func networkAuth(repo *git.Repository, remoteURL string) (transport.AuthMethod, 
 		if identitiesOnly {
 			return nil, fmt.Errorf("SSH IdentitiesOnly=yes requires an explicit -i identity file")
 		}
+		if noConfig {
+			return &networkSSHAuth{}, nil
+		}
 		return nil, nil
 	}
 	home, err := os.UserHomeDir()
@@ -142,7 +159,11 @@ func networkAuth(repo *git.Repository, remoteURL string) (transport.AuthMethod, 
 	if user == "" {
 		user = "git"
 	}
-	return &gitssh.PublicKeys{User: user, Signer: signer}, nil
+	auth := &gitssh.PublicKeys{User: user, Signer: signer}
+	if noConfig {
+		return &networkSSHAuth{method: auth}, nil
+	}
+	return auth, nil
 }
 
 // networkSSHWords accepts quoting and escaping, but never expands variables,
