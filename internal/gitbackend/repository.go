@@ -1,6 +1,7 @@
 package gitbackend
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -46,5 +47,11 @@ func openLocalRepo(directory string) (repository.Snapshot, error) {
 		History:   NewHistory(r),
 		LocalRepo: r,
 		Files:     NewFileReader(r),
+		ReadUpstream: func(ctx context.Context) repository.UpstreamResult {
+			return checkUpstream(ctx, directory, false)
+		},
+		FetchUpstream: func(ctx context.Context) repository.UpstreamResult {
+			return checkUpstream(ctx, directory, true)
+		},
 	}, nil
 }

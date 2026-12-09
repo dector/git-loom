@@ -1,4 +1,4 @@
-package tui
+package gitbackend
 
 import (
 	"bytes"
@@ -76,8 +76,8 @@ func (localRepositoryLoader) Load(endpoint *transport.Endpoint) (storer.Storer, 
 	return repo.Storer, nil
 }
 
-// Resolve relative local remotes against the worktree, not the TUI's process cwd.
-func networkRemoteURL(repo *git.Repository, raw string) (string, error) {
+// NetworkRemoteURL resolves relative local remotes against the worktree, not the process cwd.
+func NetworkRemoteURL(repo *git.Repository, raw string) (string, error) {
 	endpoint, err := transport.NewEndpoint(raw)
 	if err != nil {
 		return "", err
@@ -92,7 +92,7 @@ func networkRemoteURL(repo *git.Repository, raw string) (string, error) {
 	return filepath.Join(worktree.Filesystem.Root(), endpoint.Path), nil
 }
 
-func fetchRemote(ctx context.Context, repo *git.Repository, name string, output *bytes.Buffer) error {
+func FetchRemote(ctx context.Context, repo *git.Repository, name string, output *bytes.Buffer) error {
 	remote, err := repo.Remote(name)
 	if err != nil {
 		return err
@@ -100,11 +100,11 @@ func fetchRemote(ctx context.Context, repo *git.Repository, name string, output 
 	if len(remote.Config().URLs) == 0 {
 		return fmt.Errorf("remote %s has no URL", name)
 	}
-	url, err := networkRemoteURL(repo, remote.Config().URLs[0])
+	url, err := NetworkRemoteURL(repo, remote.Config().URLs[0])
 	if err != nil {
 		return err
 	}
-	auth, err := networkAuth(repo, url)
+	auth, err := NetworkAuth(repo, url)
 	if err != nil {
 		return err
 	}

@@ -1,4 +1,4 @@
-package tui
+package gitbackend
 
 import (
 	"context"
@@ -78,7 +78,7 @@ func TestNetworkSSHConfigArguments(t *testing.T) {
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			repo := networkTestRepo(t, tc.command)
-			auth, err := networkAuth(repo, "ssh://git@127.0.0.1/repo")
+			auth, err := NetworkAuth(repo, "ssh://git@127.0.0.1/repo")
 			if tc.errorPart != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.errorPart) {
 					t.Fatalf("got %v, want %s", err, tc.errorPart)
@@ -126,7 +126,7 @@ func TestNetworkSSHCoreCommand(t *testing.T) {
 	if err := repo.SetConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
-	auth, err := networkAuth(repo, "ssh://git@example.com/repo")
+	auth, err := NetworkAuth(repo, "ssh://git@example.com/repo")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +316,7 @@ func TestNetworkSSHNativeFetchPush(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, err := networkAuth(repo, url)
+	auth, err := NetworkAuth(repo, url)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +351,7 @@ func TestNetworkSSHNativeFetchPush(t *testing.T) {
 	if _, err := fetched.CreateRemote(&config.RemoteConfig{Name: "origin", URLs: []string{url}}); err != nil {
 		t.Fatal(err)
 	}
-	auth, err = networkAuth(fetched, url)
+	auth, err = NetworkAuth(fetched, url)
 	if err != nil {
 		t.Fatal(err)
 	}

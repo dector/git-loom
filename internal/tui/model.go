@@ -25,6 +25,8 @@ type Model struct {
 	repository, revision             string
 	directory                        string
 	openRepo                         repository.Opener
+	readUpstream, fetchUpstream      repository.UpstreamCheck
+	upstreamChecking                 bool
 	ahead, behind                    int
 	upstreamLoading                  bool
 	spinnerFrame                     int
@@ -113,14 +115,21 @@ func New(openRepo repository.Opener) (Model, error) {
 		workingContext: ctx, cancelWorking: cancel,
 		repository: cleanText(compactPath(repo.Directory)), revision: cleanText(repo.Revision),
 		openRepo: openRepo, directory: repo.Directory, fileReader: repo.Files, localRepo: repo.LocalRepo,
-		history: repo.History, loading: true, softWrap: true, upstreamLoading: true,
-		entries:      []logEntry{{subject: "· Uncommitted changes"}},
-		filesLoading: true,
+		history: repo.History, loading: true, softWrap: true,
+		readUpstream: repo.ReadUpstream, fetchUpstream: repo.FetchUpstream,
+		upstreamChecking: repo.ReadUpstream != nil || repo.FetchUpstream != nil,
+		upstreamLoading:  repo.FetchUpstream != nil,
+		entries:          []logEntry{{subject: "· Uncommitted changes"}},
+		filesLoading:     true,
 	}, nil
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.loadBatch(), m.loadWorking(), m.checkUpstream(), spinnerTick(m.spinnerGeneration))
+	var spinner tea.Cmd
+	if m.upstreamLoading {
+		spinner = spinnerTick(m.spinnerGeneration)
+	}
+	return tea.Batch(m.loadBatch(), m.loadWorking(), m.checkUpstream(), spinner)
 }
 
 func (m *Model) loadFiles() tea.Cmd {
@@ -237,18 +246,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}))
 		// Failed pulls can still change the working tree (for example, conflicts).
 		commands = append(commands, m.refreshRepository())
-		if !m.upstreamLoading {
-			m.upstreamLoading = true
-			m.spinnerFrame = 0
-			commands = append(commands, m.checkUpstream())
-		}
+		commands = append(commands, m.startUpstreamCheck())
 	case upstreamMsg:
-		m.upstreamLoading = false
-		for _, record := range msg.records {
-			commands = append(commands, m.recordOperation(record))
+		m.upstreamChecking, m.upstreamLoading = false, false
+		for _, record := range msg.Operations {
+			commands = append(commands, m.recordOperation(operationRecord{
+				started: record.Started, action: record.Action, output: record.Output, err: record.Err,
+			}))
 		}
-		m.ahead, m.behind = msg.ahead, msg.behind
-		commands = append(commands, m.refreshRepository())
+		m.ahead, m.behind = msg.Ahead, msg.Behind
+		if msg.afterFetch {
+			commands = append(commands, m.refreshRepository())
+		}
 	case repositoryRefreshMsg:
 		if msg.requestID != m.refreshRequestID {
 			if msg.repository.History != nil {
@@ -275,6 +284,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.historyGeneration++
 		m.localRepo = msg.repository.LocalRepo
 		m.fileReader = msg.repository.Files
+		m.readUpstream, m.fetchUpstream = msg.repository.ReadUpstream, msg.repository.FetchUpstream
 		m.repository = cleanText(compactPath(msg.repository.Directory))
 		m.revision = cleanText(msg.repository.Revision)
 		m.replaceEntries(msg.batch.entries, msg.working)
@@ -375,11 +385,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.String() == "ctrl+r" && !inPrefix {
 			commands = append(commands, m.refreshRepository())
-			if !m.upstreamLoading {
-				m.upstreamLoading = true
-				m.spinnerFrame = 0
-				commands = append(commands, m.checkUpstream())
-			}
+			commands = append(commands, m.startUpstreamCheck())
 		}
 		if quit {
 			if m.cancelFiles != nil {

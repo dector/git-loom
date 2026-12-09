@@ -1,4 +1,4 @@
-package tui
+package gitbackend
 
 import (
 	"bytes"
@@ -47,9 +47,9 @@ func (s *networkConfigStorage) SetConfig(c *config.Config) error {
 	return nil
 }
 
-// openNetworkRepository discovers .git and overlays system, XDG, global and
+// OpenNetworkRepository discovers .git and overlays system, XDG, global and
 // local configuration, expanding includes in their original order.
-func openNetworkRepository(directory string) (*git.Repository, error) {
+func OpenNetworkRepository(directory string) (*git.Repository, error) {
 	repo, err := git.PlainOpenWithOptions(directory, &git.PlainOpenOptions{DetectDotGit: true, EnableDotGitCommonDir: true})
 	if err != nil {
 		return nil, err

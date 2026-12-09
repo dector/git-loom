@@ -35,7 +35,7 @@ func (m Model) runGitOperation(action string) tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		var output bytes.Buffer
-		repo, err := openNetworkRepository(directory)
+		repo, err := gitbackend.OpenNetworkRepository(directory)
 		if err == nil {
 			switch action {
 			case "push":
@@ -127,11 +127,11 @@ func pushCurrentBranch(ctx context.Context, repo *git.Repository, output *bytes.
 	if len(urls) == 0 {
 		return fmt.Errorf("remote %s has no URL", remoteName)
 	}
-	url, err := networkRemoteURL(repo, urls[len(urls)-1])
+	url, err := gitbackend.NetworkRemoteURL(repo, urls[len(urls)-1])
 	if err != nil {
 		return err
 	}
-	auth, err := networkAuth(repo, url)
+	auth, err := gitbackend.NetworkAuth(repo, url)
 	if err != nil {
 		return err
 	}
@@ -168,7 +168,7 @@ func pullCurrentBranch(ctx context.Context, repo *git.Repository, output *bytes.
 		return fmt.Errorf("pull requires a clean working tree; commit or stash your changes first")
 	}
 	if branch.Remote != "." {
-		if err := fetchRemote(ctx, repo, branch.Remote, output); err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
+		if err := gitbackend.FetchRemote(ctx, repo, branch.Remote, output); err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
 			return err
 		}
 	}

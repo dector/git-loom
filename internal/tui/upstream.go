@@ -1,19 +1,14 @@
 package tui
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
-	git "github.com/go-git/go-git/v5"
 
-	"gitloom/internal/gitbackend"
+	"gitloom/internal/repository"
 )
 
 func compactPath(path string) string {
@@ -31,57 +26,34 @@ func compactPath(path string) string {
 }
 
 type upstreamMsg struct {
-	ahead, behind int
-	records       []operationRecord
+	repository.UpstreamResult
+	afterFetch bool
 }
 
 func (m Model) checkUpstream() tea.Cmd {
-	directory := m.directory
+	check, fetch := m.readUpstream, m.fetchUpstream != nil
+	if fetch {
+		check = m.fetchUpstream
+	}
+	if check == nil {
+		return nil
+	}
 	return func() tea.Msg {
 		networkMu.Lock()
 		defer networkMu.Unlock()
-		var result upstreamMsg
-		started := time.Now()
-		repo, err := openNetworkRepository(directory)
-		if err != nil {
-			result.records = append(result.records, operationRecord{started: started, action: "read Git config", err: err})
-			return result
-		}
-		cfg, err := repo.Config()
-		if err != nil {
-			result.records = append(result.records, operationRecord{started: started, action: "read Git config", err: err})
-			return result
-		}
-		remotes := make([]string, 0, len(cfg.Remotes))
-		for name := range cfg.Remotes {
-			remotes = append(remotes, name)
-		}
-		sort.Strings(remotes)
-		// Fetch all remotes even for detached HEAD and continue after failures.
-		for _, name := range remotes {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			started := time.Now()
-			var output bytes.Buffer
-			err := fetchRemote(ctx, repo, name, &output)
-			if errors.Is(err, git.NoErrAlreadyUpToDate) {
-				err = nil
-			}
-			if ctx.Err() != nil {
-				err = ctx.Err()
-			}
-			cancel()
-			result.records = append(result.records, operationRecord{
-				started: started, action: "git fetch --no-tags " + name,
-				output: strings.TrimSpace(output.String()), err: err,
-			})
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		status, err := gitbackend.UpstreamStatus(ctx, repo, cfg)
-		result.ahead, result.behind = status.Ahead, status.Behind
-		if err != nil {
-			result.records = append(result.records, operationRecord{started: time.Now(), action: "count upstream commits", err: err})
-		}
-		return result
+		return upstreamMsg{UpstreamResult: check(context.Background()), afterFetch: fetch}
 	}
+}
+
+func (m *Model) startUpstreamCheck() tea.Cmd {
+	if m.upstreamChecking {
+		return nil
+	}
+	cmd := m.checkUpstream()
+	m.upstreamChecking = cmd != nil
+	m.upstreamLoading = m.upstreamChecking && m.fetchUpstream != nil
+	if m.upstreamLoading {
+		m.spinnerFrame = 0
+	}
+	return cmd
 }
