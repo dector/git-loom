@@ -15,11 +15,15 @@ We’re separating Gitloom’s Bubble Tea UI from how it opens and reads a repos
 - **Commit actions (`0b31647`).** `gitbackend` provides commit file status, creation, and draft storage through an optional `repository.Committer`. The UI keeps prompts and draft editing. Without commit support, `c` and `C` are inactive and hidden from help.
 - **Selected-file stashing (`2c49ebe`).** The optional `repository.Stasher` wraps the existing native Git stash behavior. Without it, `Insert` and `Shift+S` are inactive and hidden from help. The model and snapshot no longer carry `LocalRepo`.
 - **Explicit push and pull.** `gitbackend` provides each through an optional `repository.BranchSync`. Without the corresponding operation, the shortcut is inactive and hidden from help. Refresh help only mentions fetching when automatic fetch is available. The UI no longer imports `go-git` or `gitbackend`.
+- **Terminal ownership (`4e1047a`).** The reusable view emits `gitloom.CloseRequestedMsg` and leaves quit and alternate-screen handling to its host. The standalone CLI still enters the alternate screen and restores it on exit.
+- **Read cancellation (`5a41c05`).** Closing the view cancels its reads and closes history readers. An embedded host can use `gitloom.NewWithContext` and cancel that context when removing the pane directly. Explicit Git writes are not canceled. In-flight `go-git` calls without context support, such as local status scans and SSH session setup, may finish after close; their results are ignored.
+
+- **Local read-only mode.** `vcp.Local{Path: directory, ReadOnly: true}` keeps history, changed files, diffs, and cached upstream status, without writes or automatic fetch on startup or refresh. The standalone CLI still uses the default writable mode.
 
 ## What’s left
 
-1. **Next: separate terminal ownership before embedding.** Gitloom still requests the alternate screen and sends `tea.Quit`. An embedded view should let its host own the terminal, signal close without quitting the parent, and cancel outstanding reads when it closes.
-2. **Design the remote read API later.** Start with a huddle-scoped changed-files and diff flow. Git’s wire protocol doesn’t expose the worktree or index. History pagination, a server-side diff limit, and a resolvable Go module path still need decisions before publishing or wiring up the integration.
+- **Embed Gitloom in the PWK TUI on the agent server.** Open the selected huddle’s worktree in local read-only mode. See PWK’s `EMBED.md` for child model wiring. Gitloom still needs a resolvable Go module path before distributing PWK with this dependency.
+- **Defer the remote read API** until the PWK TUI needs to run without filesystem access to the worktree. Start with huddle-scoped changed-files and diffs, then decide history pagination and server-side diff limits.
 
 ## Verification
 

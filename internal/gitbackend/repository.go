@@ -13,7 +13,7 @@ import (
 )
 
 // LocalOpener resolves the directory once so refresh always reopens the same path.
-func LocalOpener(path string) (repository.Opener, error) {
+func LocalOpener(path string, readOnly bool) (repository.Opener, error) {
 	if path == "" {
 		return nil, errors.New("local Git repository path is empty")
 	}
@@ -21,10 +21,12 @@ func LocalOpener(path string) (repository.Opener, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve Git repository path: %w", err)
 	}
-	return func(ctx context.Context) (repository.Snapshot, error) { return openLocalRepo(ctx, directory) }, nil
+	return func(ctx context.Context) (repository.Snapshot, error) {
+		return openLocalRepo(ctx, directory, readOnly)
+	}, nil
 }
 
-func openLocalRepo(ctx context.Context, directory string) (repository.Snapshot, error) {
+func openLocalRepo(ctx context.Context, directory string, readOnly bool) (repository.Snapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return repository.Snapshot{}, err
 	}
@@ -51,28 +53,33 @@ func openLocalRepo(ctx context.Context, directory string) (repository.Snapshot, 
 	if head.Type() == plumbing.SymbolicReference {
 		revision = head.Target().Short()
 	}
-	return repository.Snapshot{
+	snapshot := repository.Snapshot{
 		Directory: directory, Revision: revision,
-		History:    NewHistory(r),
-		Files:      NewFileReader(r),
-		Committer:  localCommitter{repo: r},
-		PushBranch: branchSync(directory, pushCurrentBranch),
-		PullBranch: branchSync(directory, pullCurrentBranch),
-		StashFiles: func(ctx context.Context, paths []string, message string) (string, error) {
-			worktree, err := r.Worktree()
-			if err != nil {
-				return "", err
-			}
-			return stashPaths(ctx, worktree.Filesystem.Root(), paths, message)
-		},
-		StageFiles: func(paths []string, stage bool) (map[string]bool, error) {
-			return stageFiles(r, paths, stage)
-		},
+		History: NewHistory(r),
+		Files:   NewFileReader(r),
 		ReadUpstream: func(ctx context.Context) repository.UpstreamResult {
 			return checkUpstream(ctx, directory, false)
 		},
-		FetchUpstream: func(ctx context.Context) repository.UpstreamResult {
-			return checkUpstream(ctx, directory, true)
-		},
-	}, nil
+	}
+	if readOnly {
+		return snapshot, nil
+	}
+
+	snapshot.Committer = localCommitter{repo: r}
+	snapshot.PushBranch = branchSync(directory, pushCurrentBranch)
+	snapshot.PullBranch = branchSync(directory, pullCurrentBranch)
+	snapshot.StashFiles = func(ctx context.Context, paths []string, message string) (string, error) {
+		worktree, err := r.Worktree()
+		if err != nil {
+			return "", err
+		}
+		return stashPaths(ctx, worktree.Filesystem.Root(), paths, message)
+	}
+	snapshot.StageFiles = func(paths []string, stage bool) (map[string]bool, error) {
+		return stageFiles(r, paths, stage)
+	}
+	snapshot.FetchUpstream = func(ctx context.Context) repository.UpstreamResult {
+		return checkUpstream(ctx, directory, true)
+	}
+	return snapshot, nil
 }

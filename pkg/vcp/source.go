@@ -21,6 +21,8 @@ type GitBackend interface {
 // subdirectory of the worktree.
 type Local struct {
 	Path string
+	// ReadOnly disables Gitloom's write actions and automatic fetching.
+	ReadOnly bool
 }
 
 func (Local) isGitBackend() {}
