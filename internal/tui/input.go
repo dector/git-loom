@@ -216,13 +216,17 @@ func (m *Model) scrollDetails(key string) {
 	}
 }
 
-func panelHelp(focus panelFocus) []string {
+func panelHelp(focus panelFocus, canStage bool) []string {
 	help := []string{"j/k, Up/Down: move", "J/K: move 5 lines", "gg: first line", "c: commit staged changes (working tree)", "C: confirm auto-staging tracked changes and commit", "Shift+S: stash marked files (working tree)"}
 	switch focus {
 	case focusLog:
 		return append(help, "Tab: content", "Enter: files")
 	case focusFiles:
-		return append(help, "Tab: content", "Space: stage / unstage file or directory (working tree)", "Insert: mark / unmark and move down (not staging)", "Enter: open file / fold directory", "Ctrl+D/U: content half-page down/up", "Ctrl+F/B: content page down/up", "Esc: log")
+		help = append(help, "Tab: content")
+		if canStage {
+			help = append(help, "Space: stage / unstage file or directory (working tree)")
+		}
+		return append(help, "Insert: mark / unmark and move down (not staging)", "Enter: open file / fold directory", "Ctrl+D/U: content half-page down/up", "Ctrl+F/B: content page down/up", "Esc: log")
 	default:
 		return append(help, "Enter: open selected preview file", "Ctrl+D/U: half-page down/up", "Ctrl+F/B: page down/up", "Esc: close diff / return to source panel", "Tab: return to source panel")
 	}

@@ -47,6 +47,9 @@ func openLocalRepo(directory string) (repository.Snapshot, error) {
 		History:   NewHistory(r),
 		LocalRepo: r,
 		Files:     NewFileReader(r),
+		StageFiles: func(paths []string, stage bool) (map[string]bool, error) {
+			return stageFiles(r, paths, stage)
+		},
 		ReadUpstream: func(ctx context.Context) repository.UpstreamResult {
 			return checkUpstream(ctx, directory, false)
 		},

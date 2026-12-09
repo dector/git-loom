@@ -158,7 +158,7 @@ func workingFiles(ctx context.Context, repo *git.Repository) ([]vcp.FileChange, 
 		}
 		files = append(files, vcp.FileChange{
 			Path: path, Kind: kind,
-			Staged: state.Staging != git.Unmodified && state.Staging != git.Untracked,
+			Staged: isStaged(state.Staging),
 		})
 	}
 	return files, nil

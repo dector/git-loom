@@ -38,6 +38,7 @@ type Model struct {
 	historyGeneration                uint64
 	localRepo                        *git.Repository
 	fileReader                       vcp.FileReader
+	stageFiles                       repository.Stager
 	entries                          []logEntry
 	selected, offset                 int
 	pendingG                         [3]bool
@@ -115,7 +116,7 @@ func New(openRepo repository.Opener) (Model, error) {
 		workingContext: ctx, cancelWorking: cancel,
 		repository: cleanText(compactPath(repo.Directory)), revision: cleanText(repo.Revision),
 		openRepo: openRepo, directory: repo.Directory, fileReader: repo.Files, localRepo: repo.LocalRepo,
-		history: repo.History, loading: true, softWrap: true,
+		history: repo.History, loading: true, softWrap: true, stageFiles: repo.StageFiles,
 		readUpstream: repo.ReadUpstream, fetchUpstream: repo.FetchUpstream,
 		upstreamChecking: repo.ReadUpstream != nil || repo.FetchUpstream != nil,
 		upstreamLoading:  repo.FetchUpstream != nil,
@@ -284,6 +285,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.historyGeneration++
 		m.localRepo = msg.repository.LocalRepo
 		m.fileReader = msg.repository.Files
+		m.stageFiles = msg.repository.StageFiles
 		m.readUpstream, m.fetchUpstream = msg.repository.ReadUpstream, msg.repository.FetchUpstream
 		m.repository = cleanText(compactPath(msg.repository.Directory))
 		m.revision = cleanText(msg.repository.Revision)
@@ -370,7 +372,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		var quit bool
 		inPrefix := m.prefix != ""
-		stageKey := !inPrefix && !m.helpOpen && !m.operationsOpen && m.focus == focusFiles && (msg.String() == " " || msg.String() == "space")
+		stageKey := m.stageFiles != nil && !inPrefix && !m.helpOpen && !m.operationsOpen && m.focus == focusFiles && (msg.String() == " " || msg.String() == "space")
 		refreshFiles, quit = m.handleKey(msg.String())
 		if stageKey {
 			commands = append(commands, m.toggleStaging())
