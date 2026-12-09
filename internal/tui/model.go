@@ -258,7 +258,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// A failed refresh keeps the displayed generation. Its previous
 			// processor was cancelled when the refresh started, so rearm it.
 			if m.fileDiffs != nil && m.fileDiffs.ctx.Err() != nil {
-				m.fileDiffs = newFileDiffProcessor(context.Background(), m.history.repo, m.filesRevision, m.files)
+				m.fileDiffs = newFileDiffProcessor(context.Background(), m.fileReader, m.filesRevision, m.files)
 				commands = append(commands, m.loadFileStats())
 				m.diffRequested = true
 			}
@@ -300,7 +300,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.fileDiffs = msg.processor
 				// A queued snapshot may outlive the refresh that cancelled it.
 				if m.fileDiffs == nil || m.fileDiffs.ctx.Err() != nil {
-					m.fileDiffs = newFileDiffProcessor(context.Background(), m.history.repo, msg.revision, msg.files)
+					m.fileDiffs = newFileDiffProcessor(context.Background(), m.fileReader, msg.revision, msg.files)
 					if len(msg.files) > 0 {
 						commands = append(commands, m.loadFileStats())
 					}

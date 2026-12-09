@@ -3,10 +3,6 @@ package tui
 import (
 	"context"
 	"sort"
-	"strings"
-
-	git "github.com/go-git/go-git/v5"
-	fdiff "github.com/go-git/go-git/v5/plumbing/format/diff"
 
 	"gitloom/pkg/vcp"
 )
@@ -23,26 +19,6 @@ type fileStats struct {
 	pending             bool
 }
 
-func patchStats(patch filePatch) fileStats {
-	stats := fileStats{binary: patch.binary}
-	for _, chunk := range patch.chunks {
-		if chunk.Type() == fdiff.Equal {
-			continue
-		}
-		text := chunk.Content()
-		lines := strings.Count(text, "\n")
-		if text != "" && !strings.HasSuffix(text, "\n") {
-			lines++
-		}
-		if chunk.Type() == fdiff.Add {
-			stats.added += lines
-		} else {
-			stats.removed += lines
-		}
-	}
-	return stats
-}
-
 type filesMsg struct {
 	requestID uint64
 	revision  string
@@ -57,13 +33,13 @@ type fileStatsMsg struct {
 	stats     []fileStats
 }
 
-func readFiles(ctx context.Context, reader vcp.FileReader, diffRepo *git.Repository, revision string) filesMsg {
+func readFiles(ctx context.Context, reader vcp.FileReader, revision string) filesMsg {
 	if err := ctx.Err(); err != nil {
 		return filesMsg{revision: revision, err: err}
 	}
 	result := readFileList(ctx, reader, revision)
 	if result.err == nil {
-		result.processor = newFileDiffProcessor(ctx, diffRepo, revision, result.files)
+		result.processor = newFileDiffProcessor(ctx, reader, revision, result.files)
 		paths := make([]string, len(result.files))
 		for i, file := range result.files {
 			paths[i] = file.path
