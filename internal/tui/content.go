@@ -206,7 +206,7 @@ func helpPanel(width, height int, focus panelFocus, actions helpActions) string 
 	if actions.fetch {
 		refresh = "Ctrl+R: refresh local info and fetch all remotes"
 	}
-	lines := []string{"Help — " + name, "", "Global", "q, Ctrl+C: quit", refresh}
+	lines := []string{"Help — " + name, "", "Global", "Ctrl+Q: quit", refresh}
 	if actions.push {
 		lines = append(lines, ",gP: git push")
 	}

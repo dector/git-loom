@@ -107,7 +107,7 @@ func renderBottomBar(width int, m Model) string {
 		}
 	}
 	if m.helpOpen {
-		help = "? / Esc close help · q quit"
+		help = "? / Esc close help · Ctrl+Q quit"
 	}
 	if m.operationsOpen {
 		help = "Logs · j/k scroll · gg first · ^D/U half-page · Esc back"
