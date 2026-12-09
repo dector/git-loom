@@ -11,7 +11,7 @@ import (
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
 
-	"gitloom/internal/repository"
+	"github.com/dector/git-loom/internal/repository"
 )
 
 func branchSync(directory string, run func(context.Context, *git.Repository, *bytes.Buffer) error) repository.BranchSync {

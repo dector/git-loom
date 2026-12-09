@@ -6,9 +6,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"gitloom/internal/gitbackend"
-	"gitloom/internal/tui"
-	"gitloom/pkg/vcp"
+	"github.com/dector/git-loom/internal/gitbackend"
+	"github.com/dector/git-loom/internal/tui"
+	"github.com/dector/git-loom/pkg/vcp"
 )
 
 // CloseRequestedMsg is emitted when the user asks to close Gitloom. The host

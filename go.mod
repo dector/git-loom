@@ -1,4 +1,4 @@
-module gitloom
+module github.com/dector/git-loom
 
 go 1.27.1
 

@@ -10,7 +10,7 @@ import (
 
 	git "github.com/go-git/go-git/v5"
 
-	"gitloom/internal/repository"
+	"github.com/dector/git-loom/internal/repository"
 )
 
 func checkUpstream(parent context.Context, directory string, fetch bool) repository.UpstreamResult {

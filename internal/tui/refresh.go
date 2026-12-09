@@ -5,7 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"gitloom/internal/repository"
+	"github.com/dector/git-loom/internal/repository"
 )
 
 type repositoryRefreshMsg struct {

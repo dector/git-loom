@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"gitloom/internal/history"
-	"gitloom/pkg/vcp"
+	"github.com/dector/git-loom/internal/history"
+	"github.com/dector/git-loom/pkg/vcp"
 )
 
 // Opener opens a fresh repository snapshot for startup or refresh.

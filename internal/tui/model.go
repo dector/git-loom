@@ -5,9 +5,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"gitloom/internal/history"
-	"gitloom/internal/repository"
-	"gitloom/pkg/vcp"
+	"github.com/dector/git-loom/internal/history"
+	"github.com/dector/git-loom/internal/repository"
+	"github.com/dector/git-loom/pkg/vcp"
 )
 
 type panelFocus int

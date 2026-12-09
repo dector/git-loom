@@ -10,7 +10,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/utils/merkletrie"
 
-	"gitloom/pkg/vcp"
+	"github.com/dector/git-loom/pkg/vcp"
 )
 
 type FileReader struct {

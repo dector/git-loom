@@ -7,7 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"gitloom/internal/repository"
+	"github.com/dector/git-loom/internal/repository"
 )
 
 type commitFilesMsg struct {

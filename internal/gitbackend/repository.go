@@ -9,7 +9,7 @@ import (
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 
-	"gitloom/internal/repository"
+	"github.com/dector/git-loom/internal/repository"
 )
 
 // LocalOpener resolves the directory once so refresh always reopens the same path.

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"gitloom/internal/history"
+	"github.com/dector/git-loom/internal/history"
 )
 
 // A refresh can produce a reader whose message the host never delivers. Bind

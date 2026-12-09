@@ -15,7 +15,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/storer"
 
-	"gitloom/internal/history"
+	"github.com/dector/git-loom/internal/history"
 )
 
 const batchSize = 200

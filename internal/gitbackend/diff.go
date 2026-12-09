@@ -16,7 +16,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 	linediff "github.com/go-git/go-git/v5/utils/diff"
 
-	"gitloom/pkg/vcp"
+	"github.com/dector/git-loom/pkg/vcp"
 )
 
 const maxDiffBytes = 2 * 1024 * 1024

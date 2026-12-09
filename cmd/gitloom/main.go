@@ -7,8 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"gitloom/pkg/gitloom"
-	"gitloom/pkg/vcp"
+	"github.com/dector/git-loom/pkg/gitloom"
+	"github.com/dector/git-loom/pkg/vcp"
 )
 
 func main() {

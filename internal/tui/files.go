@@ -4,7 +4,7 @@ import (
 	"context"
 	"sort"
 
-	"gitloom/pkg/vcp"
+	"github.com/dector/git-loom/pkg/vcp"
 )
 
 type fileChange struct {

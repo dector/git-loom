@@ -5,7 +5,7 @@ import (
 	"errors"
 	"sync"
 
-	"gitloom/pkg/vcp"
+	"github.com/dector/git-loom/pkg/vcp"
 )
 
 type diffMsg struct {
