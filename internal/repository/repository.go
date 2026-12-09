@@ -4,8 +4,6 @@ import (
 	"context"
 	"time"
 
-	git "github.com/go-git/go-git/v5"
-
 	"gitloom/internal/history"
 	"gitloom/pkg/vcp"
 )
@@ -18,12 +16,16 @@ type Snapshot struct {
 	Revision      string
 	History       history.Reader
 	Files         vcp.FileReader
-	LocalRepo     *git.Repository // Still used by local write commands.
-	Committer     Committer       // Optional.
-	StageFiles    Stager          // Optional.
-	ReadUpstream  UpstreamCheck   // Optional. Uses cached refs only.
-	FetchUpstream UpstreamCheck   // Optional. Fetches before reading status.
+	StashFiles    Stasher       // Optional.
+	Committer     Committer     // Optional.
+	StageFiles    Stager        // Optional.
+	ReadUpstream  UpstreamCheck // Optional. Uses cached refs only.
+	FetchUpstream UpstreamCheck // Optional. Fetches before reading status.
 }
+
+// Stasher stashes selected files, including untracked files. Paths are literal,
+// worktree-relative filenames. Output can be available even when err is set.
+type Stasher func(ctx context.Context, paths []string, message string) (output string, err error)
 
 // Stager stages or unstages repository-relative paths. It returns the new
 // staged flags for the worktree, even on a partial failure if available.

@@ -45,9 +45,15 @@ func openLocalRepo(directory string) (repository.Snapshot, error) {
 	return repository.Snapshot{
 		Directory: directory, Revision: revision,
 		History:   NewHistory(r),
-		LocalRepo: r,
 		Files:     NewFileReader(r),
 		Committer: localCommitter{repo: r},
+		StashFiles: func(ctx context.Context, paths []string, message string) (string, error) {
+			worktree, err := r.Worktree()
+			if err != nil {
+				return "", err
+			}
+			return stashPaths(ctx, worktree.Filesystem.Root(), paths, message)
+		},
 		StageFiles: func(paths []string, stage bool) (map[string]bool, error) {
 			return stageFiles(r, paths, stage)
 		},

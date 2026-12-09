@@ -1,4 +1,4 @@
-package tui
+package gitbackend
 
 import (
 	"bytes"
@@ -13,8 +13,8 @@ import (
 	git "github.com/go-git/go-git/v5"
 )
 
-// stashPaths requires the caller to hold networkMu. Paths are individual files,
-// literal and relative to the worktree root. Callers must expand directories.
+// stashPaths takes literal paths relative to the worktree root. Callers must
+// expand directories and serialize this operation with other index writes.
 func stashPaths(ctx context.Context, directory string, paths []string, message string) (output string, err error) {
 	// An empty pathspec would stash the entire worktree.
 	if len(paths) == 0 {

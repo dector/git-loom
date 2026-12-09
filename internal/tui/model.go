@@ -4,7 +4,6 @@ import (
 	"context"
 
 	tea "charm.land/bubbletea/v2"
-	git "github.com/go-git/go-git/v5"
 
 	"gitloom/internal/history"
 	"gitloom/internal/repository"
@@ -36,7 +35,6 @@ type Model struct {
 	cancelWorking                    context.CancelFunc
 	history                          history.Reader
 	historyGeneration                uint64
-	localRepo                        *git.Repository
 	fileReader                       vcp.FileReader
 	stageFiles                       repository.Stager
 	entries                          []logEntry
@@ -54,6 +52,7 @@ type Model struct {
 	operationErrorGeneration         uint64
 	focus, contentOrigin             panelFocus
 	helpOpen                         bool
+	stasher                          repository.Stasher
 	stashOpen                        bool
 	stashDraft                       []rune
 	stashCursor, stashFilesOffset    int
@@ -116,9 +115,9 @@ func New(openRepo repository.Opener) (Model, error) {
 		renderCache:    &renderCache{},
 		workingContext: ctx, cancelWorking: cancel,
 		repository: cleanText(compactPath(repo.Directory)), revision: cleanText(repo.Revision),
-		openRepo: openRepo, directory: repo.Directory, fileReader: repo.Files, localRepo: repo.LocalRepo,
+		openRepo: openRepo, directory: repo.Directory, fileReader: repo.Files,
 		history: repo.History, loading: true, softWrap: true,
-		stageFiles: repo.StageFiles, committer: repo.Committer,
+		stageFiles: repo.StageFiles, committer: repo.Committer, stasher: repo.StashFiles,
 		readUpstream: repo.ReadUpstream, fetchUpstream: repo.FetchUpstream,
 		upstreamChecking: repo.ReadUpstream != nil || repo.FetchUpstream != nil,
 		upstreamLoading:  repo.FetchUpstream != nil,
@@ -285,7 +284,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.history.Close()
 		m.history = msg.repository.History
 		m.historyGeneration++
-		m.localRepo = msg.repository.LocalRepo
+		m.stasher = msg.repository.StashFiles
+		if m.stasher == nil && (m.stashOpen || len(m.markedPaths) > 0) {
+			m.closeStash()
+			m.markedPaths = nil
+			m.fileRowsDirty = true
+		}
 		m.fileReader = msg.repository.Files
 		m.stageFiles = msg.repository.StageFiles
 		m.committer = msg.repository.Committer

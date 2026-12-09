@@ -15,7 +15,7 @@ type stashResultMsg struct {
 }
 
 func (m *Model) toggleFileMark() {
-	if m.gitRunning || m.filesLoading || m.filesErr != nil || !m.selectedWorkingRow() || m.filesRevision != "" || m.fileSelected < 0 || m.fileSelected >= len(m.fileRows) {
+	if m.stasher == nil || m.gitRunning || m.filesLoading || m.filesErr != nil || !m.selectedWorkingRow() || m.filesRevision != "" || m.fileSelected < 0 || m.fileSelected >= len(m.fileRows) {
 		return
 	}
 	row := m.fileRows[m.fileSelected]
@@ -48,7 +48,7 @@ func (m *Model) pruneMarkedPaths() {
 }
 
 func (m *Model) openStash() {
-	if m.filesLoading || m.filesErr != nil || m.filesRevision != "" {
+	if m.stasher == nil || m.filesLoading || m.filesErr != nil || m.filesRevision != "" {
 		return
 	}
 	var files []fileChange
@@ -90,20 +90,15 @@ func (m *Model) handleStashKey(msg tea.KeyPressMsg) tea.Cmd {
 		for i, file := range m.stashFiles {
 			paths[i] = file.path
 		}
-		text, repo := strings.TrimSpace(string(m.stashDraft)), m.localRepo
+		text, stash := strings.TrimSpace(string(m.stashDraft)), m.stasher
 		m.gitRunning, m.gitAction, m.stashError = true, "stash", ""
 		return func() tea.Msg {
 			networkMu.Lock()
 			defer networkMu.Unlock()
 			result := stashResultMsg{started: time.Now()}
-			worktree, err := repo.Worktree()
-			if err != nil {
-				result.err = err
-				return result
-			}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
-			result.output, result.err = stashPaths(ctx, worktree.Filesystem.Root(), paths, text)
+			result.output, result.err = stash(ctx, paths, text)
 			return result
 		}
 	case "pgdown":
