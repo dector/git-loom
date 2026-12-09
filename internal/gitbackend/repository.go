@@ -47,6 +47,7 @@ func openLocalRepo(directory string) (repository.Snapshot, error) {
 		History:   NewHistory(r),
 		LocalRepo: r,
 		Files:     NewFileReader(r),
+		Committer: localCommitter{repo: r},
 		StageFiles: func(paths []string, stage bool) (map[string]bool, error) {
 			return stageFiles(r, paths, stage)
 		},

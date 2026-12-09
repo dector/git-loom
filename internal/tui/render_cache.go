@@ -81,8 +81,8 @@ type detailsPanelKey struct {
 }
 type helpPanelKey struct {
 	sizeKey
-	focus    panelFocus
-	canStage bool
+	focus               panelFocus
+	canStage, canCommit bool
 }
 type layoutKey struct {
 	sizeKey
@@ -139,9 +139,9 @@ func (c *renderCache) detailPanel(width, height int, m Model) renderedPanel {
 }
 
 func (c *renderCache) helpPanel(width, height int, m Model) renderedPanel {
-	canStage := m.stageFiles != nil
-	return c.help.get(helpPanelKey{sizeKey{width, height}, m.focus, canStage}, func() string {
-		return helpPanel(width, height, m.focus, canStage)
+	canStage, canCommit := m.stageFiles != nil, m.committer != nil
+	return c.help.get(helpPanelKey{sizeKey{width, height}, m.focus, canStage, canCommit}, func() string {
+		return helpPanel(width, height, m.focus, canStage, canCommit)
 	})
 }
 

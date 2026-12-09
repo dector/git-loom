@@ -193,7 +193,7 @@ func (m *Model) clampDetailsViewport() {
 	m.detailOffset = max(0, min(m.detailOffset, len(lines)-visible))
 }
 
-func helpPanel(width, height int, focus panelFocus, canStage bool) string {
+func helpPanel(width, height int, focus panelFocus, canStage, canCommit bool) string {
 	innerWidth, innerHeight := max(0, width-2), max(0, height-2)
 	name := "Log"
 	switch focus {
@@ -203,7 +203,7 @@ func helpPanel(width, height int, focus panelFocus, canStage bool) string {
 		name = "Content"
 	}
 	lines := []string{"Help — " + name, "", "Global", "q, Ctrl+C: quit", "Ctrl+R: refresh local info and fetch all remotes", ",gP: git push", ",gp: git pull", ",L: logs (latest 100)", ",zf: toggle Focus mode", "Esc: cancel prefix", "?: toggle help", "Shift+W: toggle preview soft-wrap", "", name}
-	lines = append(lines, panelHelp(focus, canStage)...)
+	lines = append(lines, panelHelp(focus, canStage, canCommit)...)
 	lines = append(lines, "", "?, Esc: close help")
 	var rows []string
 	for _, line := range lines[:min(len(lines), innerHeight)] {

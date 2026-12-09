@@ -60,6 +60,7 @@ type Model struct {
 	stashFiles                       []fileChange
 	stashError                       string
 	markedPaths                      map[string]bool
+	committer                        repository.Committer
 	commitOpen, commitConfirm        bool
 	commitAll, commitDraftLoaded     bool
 	commitDraft                      []rune
@@ -67,7 +68,7 @@ type Model struct {
 	commitClearedDraft               []rune
 	commitClearedCursor              int
 	commitError                      string
-	commitFiles                      []commitFile
+	commitFiles                      []repository.CommitFile
 	commitFilesLoading               bool
 	commitFilesError                 string
 	commitFilesRequestID             uint64
@@ -116,7 +117,8 @@ func New(openRepo repository.Opener) (Model, error) {
 		workingContext: ctx, cancelWorking: cancel,
 		repository: cleanText(compactPath(repo.Directory)), revision: cleanText(repo.Revision),
 		openRepo: openRepo, directory: repo.Directory, fileReader: repo.Files, localRepo: repo.LocalRepo,
-		history: repo.History, loading: true, softWrap: true, stageFiles: repo.StageFiles,
+		history: repo.History, loading: true, softWrap: true,
+		stageFiles: repo.StageFiles, committer: repo.Committer,
 		readUpstream: repo.ReadUpstream, fetchUpstream: repo.FetchUpstream,
 		upstreamChecking: repo.ReadUpstream != nil || repo.FetchUpstream != nil,
 		upstreamLoading:  repo.FetchUpstream != nil,
@@ -286,6 +288,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.localRepo = msg.repository.LocalRepo
 		m.fileReader = msg.repository.Files
 		m.stageFiles = msg.repository.StageFiles
+		m.committer = msg.repository.Committer
+		if m.committer == nil {
+			m.commitOpen = false
+		}
 		m.readUpstream, m.fetchUpstream = msg.repository.ReadUpstream, msg.repository.FetchUpstream
 		m.repository = cleanText(compactPath(msg.repository.Directory))
 		m.revision = cleanText(msg.repository.Revision)

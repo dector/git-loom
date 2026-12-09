@@ -216,8 +216,12 @@ func (m *Model) scrollDetails(key string) {
 	}
 }
 
-func panelHelp(focus panelFocus, canStage bool) []string {
-	help := []string{"j/k, Up/Down: move", "J/K: move 5 lines", "gg: first line", "c: commit staged changes (working tree)", "C: confirm auto-staging tracked changes and commit", "Shift+S: stash marked files (working tree)"}
+func panelHelp(focus panelFocus, canStage, canCommit bool) []string {
+	help := []string{"j/k, Up/Down: move", "J/K: move 5 lines", "gg: first line"}
+	if canCommit {
+		help = append(help, "c: commit staged changes (working tree)", "C: confirm auto-staging tracked changes and commit")
+	}
+	help = append(help, "Shift+S: stash marked files (working tree)")
 	switch focus {
 	case focusLog:
 		return append(help, "Tab: content", "Enter: files")

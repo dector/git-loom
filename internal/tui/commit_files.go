@@ -6,57 +6,35 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	git "github.com/go-git/go-git/v5"
-)
 
-type commitFile struct {
-	path                        string
-	staged, unstaged, autoStage bool
-}
+	"gitloom/internal/repository"
+)
 
 type commitFilesMsg struct {
 	requestID uint64
-	files     []commitFile
+	files     []repository.CommitFile
 	err       error
 }
 
 func (m *Model) loadCommitFiles() tea.Cmd {
 	m.commitFilesRequestID++
 	m.commitFilesLoading, m.commitFilesError = true, ""
-	repo, id := m.localRepo, m.commitFilesRequestID
+	committer, id := m.committer, m.commitFilesRequestID
 	return func() tea.Msg {
 		networkMu.Lock()
 		defer networkMu.Unlock()
 		result := commitFilesMsg{requestID: id}
-		worktree, err := repo.Worktree()
-		if err != nil {
-			result.err = err
-			return result
-		}
-		status, err := worktree.StatusWithOptions(git.StatusOptions{Strategy: git.Preload})
-		result.err = err
-		if err != nil {
-			return result
-		}
-		for path, state := range status {
-			result.files = append(result.files, commitFile{
-				path:     path,
-				staged:   state.Staging != git.Unmodified && state.Staging != git.Untracked,
-				unstaged: state.Worktree != git.Unmodified,
-				// Match go-git's CommitOptions.All: only modified/deleted files.
-				autoStage: state.Worktree == git.Modified || state.Worktree == git.Deleted,
-			})
-		}
-		sort.Slice(result.files, func(i, j int) bool { return result.files[i].path < result.files[j].path })
+		result.files, result.err = committer.Files()
+		sort.Slice(result.files, func(i, j int) bool { return result.files[i].Path < result.files[j].Path })
 		return result
 	}
 }
 
 func (m Model) commitFileGroups() (included, excluded []string) {
 	for _, file := range m.commitFiles {
-		include := file.staged || m.commitAll && file.autoStage
-		exclude := file.unstaged && !(m.commitAll && file.autoStage)
-		path := cleanText(file.path)
+		include := file.Staged || m.commitAll && file.AutoStage
+		exclude := file.Unstaged && !(m.commitAll && file.AutoStage)
+		path := cleanText(file.Path)
 		if include {
 			label := path
 			if exclude {

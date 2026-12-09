@@ -19,6 +19,7 @@ type Snapshot struct {
 	History       history.Reader
 	Files         vcp.FileReader
 	LocalRepo     *git.Repository // Still used by local write commands.
+	Committer     Committer       // Optional.
 	StageFiles    Stager          // Optional.
 	ReadUpstream  UpstreamCheck   // Optional. Uses cached refs only.
 	FetchUpstream UpstreamCheck   // Optional. Fetches before reading status.
@@ -28,6 +29,20 @@ type Snapshot struct {
 // staged flags for the worktree, even on a partial failure if available.
 // A nil map means the flags could not be read; omitted paths are not staged.
 type Stager func(paths []string, stage bool) (staged map[string]bool, err error)
+
+// Committer provides commit status, creation, and draft storage.
+type Committer interface {
+	Files() ([]CommitFile, error)
+	Commit(text string, all bool) (hash string, err error)
+	ReadDraft() (string, error)
+	SaveDraft(text string) error // An empty draft is removed.
+}
+
+type CommitFile struct {
+	Path             string
+	Staged, Unstaged bool
+	AutoStage        bool // Included when committing all tracked changes.
+}
 
 type UpstreamCheck func(context.Context) UpstreamResult
 

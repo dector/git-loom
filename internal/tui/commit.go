@@ -1,20 +1,12 @@
 package tui
 
 import (
-	"errors"
-	"fmt"
-	"io"
-	"os"
 	"strings"
 	"time"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/go-git/go-billy/v5"
-	git "github.com/go-git/go-git/v5"
 )
-
-const commitDraftPath = "gitloom/commit-message"
 
 type commitResultMsg struct {
 	started       time.Time
@@ -22,66 +14,15 @@ type commitResultMsg struct {
 	err, draftErr error
 }
 
-func draftFilesystem(repo *git.Repository) (billy.Filesystem, error) {
-	storage, ok := repo.Storer.(interface{ Filesystem() billy.Filesystem })
-	if !ok {
-		return nil, fmt.Errorf("repository has no draft filesystem")
-	}
-	return storage.Filesystem(), nil
-}
-
-func readCommitDraft(repo *git.Repository) (string, error) {
-	fs, err := draftFilesystem(repo)
-	if err != nil {
-		return "", err
-	}
-	file, err := fs.Open(commitDraftPath)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	data, err := io.ReadAll(file)
-	return string(data), err
-}
-
-func saveCommitDraft(repo *git.Repository, text string) error {
-	fs, err := draftFilesystem(repo)
-	if err != nil {
-		return err
-	}
-	if text == "" {
-		err = fs.Remove(commitDraftPath)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return err
-	}
-	if err = fs.MkdirAll("gitloom", 0700); err != nil {
-		return err
-	}
-	// Rename a complete file so an interrupted save cannot truncate the draft.
-	file, err := fs.TempFile("gitloom", "commit-message-")
-	if err != nil {
-		return err
-	}
-	name := file.Name()
-	defer fs.Remove(name)
-	_, writeErr := file.Write([]byte(text))
-	if err = errors.Join(writeErr, file.Close()); err != nil {
-		return err
-	}
-	return fs.Rename(name, commitDraftPath)
-}
-
 func (m *Model) openCommit(all bool) tea.Cmd {
+	if m.committer == nil {
+		return nil
+	}
 	m.commitOpen, m.commitConfirm, m.commitAll = true, all, all
 	m.commitError = ""
 	m.prefix, m.pendingG = "", [3]bool{}
 	if !m.commitDraftLoaded {
-		text, err := readCommitDraft(m.localRepo)
+		text, err := m.committer.ReadDraft()
 		if err != nil {
 			m.commitError = "Read draft: " + err.Error()
 		} else {
@@ -125,7 +66,7 @@ func (m *Model) handleCommitKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	if key == "esc" {
-		if err := saveCommitDraft(m.localRepo, string(m.commitDraft)); err != nil {
+		if err := m.committer.SaveDraft(string(m.commitDraft)); err != nil {
 			m.commitError = "Save draft: " + err.Error()
 			return nil
 		}
@@ -165,7 +106,7 @@ func (m *Model) handleCommitKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.commitError = "Write a commit subject on the first line."
 			return nil
 		}
-		if err := saveCommitDraft(m.localRepo, string(m.commitDraft)); err != nil {
+		if err := m.committer.SaveDraft(string(m.commitDraft)); err != nil {
 			m.commitError = "Save draft: " + err.Error()
 			return nil
 		}
@@ -232,52 +173,14 @@ func (m *Model) handleCommitKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m Model) runCommit(text string) tea.Cmd {
-	repo, all := m.localRepo, m.commitAll
+	committer, all := m.committer, m.commitAll
 	return func() tea.Msg {
 		networkMu.Lock()
 		defer networkMu.Unlock()
 		result := commitResultMsg{started: time.Now()}
-		worktree, err := repo.Worktree()
-		if err == nil {
-			// The embedded commit API does not finish multi-step Git operations.
-			// Leave their parent/state bookkeeping to Git rather than losing it.
-			var fs billy.Filesystem
-			fs, err = draftFilesystem(repo)
-			if err == nil {
-				for _, path := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"} {
-					if _, statErr := fs.Stat(path); statErr == nil {
-						err = fmt.Errorf("finish the active merge, rebase, or cherry-pick with Git before committing here")
-						break
-					} else if !errors.Is(statErr, os.ErrNotExist) {
-						err = statErr
-						break
-					}
-				}
-			}
-		}
-		if err == nil {
-			// Never let an unresolved index turn into an accidental merge commit.
-			idx, indexErr := repo.Storer.Index()
-			err = indexErr
-			if err == nil {
-				for _, entry := range idx.Entries {
-					if entry.Stage != 0 {
-						err = fmt.Errorf("resolve conflicts before committing")
-						break
-					}
-				}
-			}
-			if err == nil {
-				hash, commitErr := worktree.Commit(text, &git.CommitOptions{All: all})
-				err = commitErr
-				if err == nil {
-					result.hash = hash.String()
-				}
-			}
-		}
-		result.err = err
-		if err == nil {
-			result.draftErr = saveCommitDraft(repo, "")
+		result.hash, result.err = committer.Commit(text, all)
+		if result.err == nil {
+			result.draftErr = committer.SaveDraft("")
 		}
 		return result
 	}
