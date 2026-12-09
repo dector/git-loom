@@ -57,6 +57,10 @@ func readFiles(ctx context.Context, reader vcp.FileReader, revision string) file
 
 func readFileList(ctx context.Context, repo vcp.FileReader, revision string) filesMsg {
 	result := filesMsg{revision: revision}
+	if err := ctx.Err(); err != nil {
+		result.err = err
+		return result
+	}
 	changes, err := repo.ChangedFiles(ctx, revision)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		err = ctxErr

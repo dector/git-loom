@@ -23,8 +23,8 @@ func (m *Model) refreshRepository() tea.Cmd {
 		m.fileDiffs.cancel()
 	}
 	m.cancelWorking()
-	m.workingContext, m.cancelWorking = context.WithCancel(context.Background())
-	ctx := m.workingContext
+	m.workingContext, m.cancelWorking = context.WithCancel(m.viewContext)
+	ctx, viewCtx := m.workingContext, m.viewContext
 	m.refreshRequestID++
 	requestID, count := m.refreshRequestID, max(1, m.commitCount())
 	openRepo := m.openRepo
@@ -32,11 +32,15 @@ func (m *Model) refreshRepository() tea.Cmd {
 		if ctx.Err() != nil {
 			return nil
 		}
-		repo, err := openRepo()
-		result := repositoryRefreshMsg{requestID: requestID, repository: repo, err: err}
+		repo, err := openRepo(ctx)
 		if err != nil {
-			return result
+			if ctx.Err() != nil {
+				return nil
+			}
+			return repositoryRefreshMsg{requestID: requestID, err: err}
 		}
+		repo.History = bindHistory(viewCtx, repo.History)
+		result := repositoryRefreshMsg{requestID: requestID, repository: repo}
 		result.working = readFiles(ctx, repo.Files, "")
 		for len(result.batch.entries) < count && ctx.Err() == nil {
 			batch := readHistoryBatch(ctx, repo.History)

@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,9 +38,16 @@ func (m Model) checkUpstream() tea.Cmd {
 		return nil
 	}
 	return func() tea.Msg {
-		networkMu.Lock()
+		ctx := m.viewContext
+		if !networkMu.lockContext(ctx) {
+			return nil
+		}
 		defer networkMu.Unlock()
-		return upstreamMsg{UpstreamResult: check(context.Background()), afterFetch: fetch}
+		result := check(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		return upstreamMsg{UpstreamResult: result, afterFetch: fetch}
 	}
 }
 

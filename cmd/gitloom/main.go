@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 
@@ -22,7 +23,9 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("read working directory: %w", err)
 	}
-	model, err := gitloom.New(vcp.Git{
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	model, err := gitloom.NewWithContext(ctx, vcp.Git{
 		Backend: vcp.Local{Path: directory},
 	})
 	if err != nil {

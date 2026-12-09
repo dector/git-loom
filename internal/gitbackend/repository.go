@@ -21,15 +21,21 @@ func LocalOpener(path string) (repository.Opener, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve Git repository path: %w", err)
 	}
-	return func() (repository.Snapshot, error) { return openLocalRepo(directory) }, nil
+	return func(ctx context.Context) (repository.Snapshot, error) { return openLocalRepo(ctx, directory) }, nil
 }
 
-func openLocalRepo(directory string) (repository.Snapshot, error) {
+func openLocalRepo(ctx context.Context, directory string) (repository.Snapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return repository.Snapshot{}, err
+	}
 	r, err := git.PlainOpenWithOptions(directory, &git.PlainOpenOptions{
 		DetectDotGit: true, EnableDotGitCommonDir: true,
 	})
 	if err != nil {
 		return repository.Snapshot{}, fmt.Errorf("find Git repository: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return repository.Snapshot{}, err
 	}
 	if _, err := r.Worktree(); err != nil {
 		return repository.Snapshot{}, fmt.Errorf("read Git worktree: %w", err)
@@ -37,6 +43,9 @@ func openLocalRepo(directory string) (repository.Snapshot, error) {
 	head, err := r.Reference(plumbing.HEAD, false)
 	if err != nil {
 		return repository.Snapshot{}, fmt.Errorf("read Git HEAD: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return repository.Snapshot{}, err
 	}
 	revision := head.Hash().String()[:6]
 	if head.Type() == plumbing.SymbolicReference {

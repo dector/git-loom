@@ -9,7 +9,7 @@ import (
 )
 
 // Opener opens a fresh repository snapshot for startup or refresh.
-type Opener func() (Snapshot, error)
+type Opener func(context.Context) (Snapshot, error)
 
 type Snapshot struct {
 	Directory     string
@@ -40,7 +40,7 @@ type Stager func(paths []string, stage bool) (staged map[string]bool, err error)
 
 // Committer provides commit status, creation, and draft storage.
 type Committer interface {
-	Files() ([]CommitFile, error)
+	Files(context.Context) ([]CommitFile, error)
 	Commit(text string, all bool) (hash string, err error)
 	ReadDraft() (string, error)
 	SaveDraft(text string) error // An empty draft is removed.

@@ -32,6 +32,8 @@ type Model struct {
 	spinnerFrame                     int
 	spinnerGeneration                uint64
 	refreshRequestID                 uint64
+	viewContext                      context.Context
+	cancelView                       context.CancelFunc
 	workingContext                   context.Context
 	cancelWorking                    context.CancelFunc
 	history                          history.Reader
@@ -107,14 +109,23 @@ type Model struct {
 	diffRequestID                    uint64
 }
 
-func New(openRepo repository.Opener) (Model, error) {
-	repo, err := openRepo()
+func New(parent context.Context, openRepo repository.Opener) (Model, error) {
+	viewCtx, cancelView := context.WithCancel(parent)
+	repo, err := openRepo(viewCtx)
 	if err != nil {
+		cancelView()
 		return Model{}, err
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	repo.History = bindHistory(viewCtx, repo.History)
+	if err := viewCtx.Err(); err != nil {
+		cancelView()
+		repo.History.Close()
+		return Model{}, err
+	}
+	ctx, cancel := context.WithCancel(viewCtx)
 	return Model{
-		renderCache:    &renderCache{},
+		renderCache: &renderCache{},
+		viewContext: viewCtx, cancelView: cancelView,
 		workingContext: ctx, cancelWorking: cancel,
 		repository: cleanText(compactPath(repo.Directory)), revision: cleanText(repo.Revision),
 		openRepo: openRepo, fileReader: repo.Files,
@@ -130,6 +141,9 @@ func New(openRepo repository.Opener) (Model, error) {
 }
 
 func (m Model) Init() tea.Cmd {
+	if m.viewContext.Err() != nil {
+		return nil
+	}
 	var spinner tea.Cmd
 	if m.upstreamLoading {
 		spinner = spinnerTick(m.spinnerGeneration)
@@ -140,7 +154,7 @@ func (m Model) Init() tea.Cmd {
 func (m *Model) loadFiles() tea.Cmd {
 	revision := m.entries[m.selected].fullHash
 	reader, requestID := m.fileReader, m.filesRequestID
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(m.viewContext)
 	m.cancelFiles = cancel
 	return func() tea.Msg {
 		defer cancel()
@@ -170,13 +184,19 @@ func (m Model) loadFileStats() tea.Cmd {
 
 func (m Model) loadBatch() tea.Cmd {
 	return func() tea.Msg {
-		result := readHistoryBatch(context.Background(), m.history)
+		result := readHistoryBatch(m.viewContext, m.history)
+		if m.viewContext.Err() != nil {
+			return nil
+		}
 		result.generation = m.historyGeneration
 		return result
 	}
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.viewContext != nil && m.viewContext.Err() != nil {
+		return m, nil
+	}
 	if m.renderCache == nil {
 		m.renderCache = &renderCache{}
 	}
@@ -278,7 +298,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// A failed refresh keeps the displayed generation. Its previous
 			// processor was cancelled when the refresh started, so rearm it.
 			if m.fileDiffs != nil && m.fileDiffs.ctx.Err() != nil {
-				m.fileDiffs = newFileDiffProcessor(context.Background(), m.fileReader, m.filesRevision, m.files)
+				m.fileDiffs = newFileDiffProcessor(m.viewContext, m.fileReader, m.filesRevision, m.files)
 				commands = append(commands, m.loadFileStats())
 				m.diffRequested = true
 			}
@@ -334,7 +354,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.fileDiffs = msg.processor
 				// A queued snapshot may outlive the refresh that cancelled it.
 				if m.fileDiffs == nil || m.fileDiffs.ctx.Err() != nil {
-					m.fileDiffs = newFileDiffProcessor(context.Background(), m.fileReader, msg.revision, msg.files)
+					m.fileDiffs = newFileDiffProcessor(m.viewContext, m.fileReader, msg.revision, msg.files)
 					if len(msg.files) > 0 {
 						commands = append(commands, m.loadFileStats())
 					}
@@ -400,13 +420,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			commands = append(commands, m.startUpstreamCheck())
 		}
 		if closeRequested {
-			if m.cancelFiles != nil {
-				m.cancelFiles()
-			}
-			m.cancelWorking()
-			if m.fileDiffs != nil {
-				m.fileDiffs.cancel()
-			}
+			m.cancelView()
 			return m, func() tea.Msg {
 				m.history.Close()
 				return CloseRequestedMsg{}

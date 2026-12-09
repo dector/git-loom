@@ -19,12 +19,17 @@ type commitFilesMsg struct {
 func (m *Model) loadCommitFiles() tea.Cmd {
 	m.commitFilesRequestID++
 	m.commitFilesLoading, m.commitFilesError = true, ""
-	committer, id := m.committer, m.commitFilesRequestID
+	committer, id, ctx := m.committer, m.commitFilesRequestID, m.viewContext
 	return func() tea.Msg {
-		networkMu.Lock()
+		if !networkMu.lockContext(ctx) {
+			return nil
+		}
 		defer networkMu.Unlock()
 		result := commitFilesMsg{requestID: id}
-		result.files, result.err = committer.Files()
+		result.files, result.err = committer.Files(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
 		sort.Slice(result.files, func(i, j int) bool { return result.files[i].Path < result.files[j].Path })
 		return result
 	}

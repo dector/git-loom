@@ -1,6 +1,7 @@
 package gitbackend
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -18,7 +19,10 @@ type localCommitter struct {
 	repo *git.Repository
 }
 
-func (c localCommitter) Files() ([]repository.CommitFile, error) {
+func (c localCommitter) Files(ctx context.Context) ([]repository.CommitFile, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	worktree, err := c.repo.Worktree()
 	if err != nil {
 		return nil, err
@@ -27,8 +31,14 @@ func (c localCommitter) Files() ([]repository.CommitFile, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	files := make([]repository.CommitFile, 0, len(status))
 	for path, state := range status {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		files = append(files, repository.CommitFile{
 			Path:     path,
 			Staged:   isStaged(state.Staging),

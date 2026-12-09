@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -10,8 +9,26 @@ import (
 	"gitloom/internal/repository"
 )
 
-// Serialize network operations so refresh and pull do not update refs together.
-var networkMu sync.Mutex
+// Serialize Git actions that share refs or the index. Reads queued here can
+// stop on view close rather than waiting for a write to finish.
+var networkMu = make(operationGate, 1)
+
+type operationGate chan struct{}
+
+func (g operationGate) Lock()   { g <- struct{}{} }
+func (g operationGate) Unlock() { <-g }
+
+func (g operationGate) lockContext(ctx context.Context) bool {
+	select {
+	case g <- struct{}{}:
+		if ctx.Err() == nil {
+			return true
+		}
+		g.Unlock()
+	case <-ctx.Done():
+	}
+	return false
+}
 
 type gitOperationMsg struct {
 	started        time.Time

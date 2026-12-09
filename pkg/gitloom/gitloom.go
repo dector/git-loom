@@ -1,6 +1,7 @@
 package gitloom
 
 import (
+	"context"
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
@@ -17,6 +18,12 @@ type CloseRequestedMsg = tui.CloseRequestedMsg
 // New opens the configured repository and creates its Bubble Tea model.
 // The caller owns the terminal and handles CloseRequestedMsg.
 func New(source vcp.Source) (tea.Model, error) {
+	return NewWithContext(context.Background(), source)
+}
+
+// NewWithContext is like New. Cancel ctx when the host removes the view
+// without a CloseRequestedMsg to stop the view's outstanding reads.
+func NewWithContext(ctx context.Context, source vcp.Source) (tea.Model, error) {
 	switch source := source.(type) {
 	case vcp.Git:
 		switch backend := source.Backend.(type) {
@@ -25,7 +32,7 @@ func New(source vcp.Source) (tea.Model, error) {
 			if err != nil {
 				return nil, err
 			}
-			model, err := tui.New(openRepo)
+			model, err := tui.New(ctx, openRepo)
 			if err != nil {
 				return nil, err
 			}

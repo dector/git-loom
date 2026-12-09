@@ -15,6 +15,9 @@ import (
 
 func checkUpstream(parent context.Context, directory string, fetch bool) repository.UpstreamResult {
 	var result repository.UpstreamResult
+	if parent.Err() != nil {
+		return result
+	}
 	started := time.Now()
 	repo, err := openNetworkRepository(directory)
 	if err != nil {
@@ -34,6 +37,9 @@ func checkUpstream(parent context.Context, directory string, fetch bool) reposit
 		sort.Strings(remotes)
 		// Fetch all remotes even for detached HEAD and continue after failures.
 		for _, name := range remotes {
+			if parent.Err() != nil {
+				return result
+			}
 			ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 			started := time.Now()
 			var output bytes.Buffer

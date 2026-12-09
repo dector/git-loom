@@ -4,10 +4,29 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"gitloom/internal/history"
 )
+
+// A refresh can produce a reader whose message the host never delivers. Bind
+// it at creation so closing the view also closes those unclaimed readers.
+func bindHistory(ctx context.Context, reader history.Reader) history.Reader {
+	closeReader := sync.OnceFunc(reader.Close)
+	return boundHistory{Reader: reader, closeReader: closeReader, stop: context.AfterFunc(ctx, closeReader)}
+}
+
+type boundHistory struct {
+	history.Reader
+	closeReader func()
+	stop        func() bool
+}
+
+func (h boundHistory) Close() {
+	h.stop()
+	h.closeReader()
+}
 
 type logEntry struct {
 	hash, subject     string
@@ -27,9 +46,15 @@ type batchMsg struct {
 }
 
 func readHistoryBatch(ctx context.Context, reader history.Reader) batchMsg {
+	if err := ctx.Err(); err != nil {
+		return batchMsg{done: true, err: err}
+	}
 	page, err := reader.Next(ctx)
 	batch := batchMsg{done: page.Done, err: err}
 	for _, commit := range page.Commits {
+		if err := ctx.Err(); err != nil {
+			return batchMsg{done: true, err: err}
+		}
 		var refs []string
 		for _, ref := range commit.Refs {
 			refs = append(refs, cleanText(ref))
