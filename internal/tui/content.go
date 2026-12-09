@@ -120,7 +120,20 @@ func (m Model) detailLines(width int) []detailLine {
 		}
 	}
 	if m.diffPath == "" {
-		lines = append(lines, detailLine{color: "#B0B0B0"}, detailLine{text: "Files", color: "#38BDF8", bold: true})
+		heading := "Files"
+		if !m.filesLoading && m.filesErr == nil {
+			var total fileStats
+			for _, file := range m.files {
+				total.pending = total.pending || file.stats.pending
+				total.unavailable = total.unavailable || file.stats.unavailable
+				if !file.stats.binary {
+					total.added += file.stats.added
+					total.removed += file.stats.removed
+				}
+			}
+			heading = withFileStats(heading, total, m.fileColumns, width, true)
+		}
+		lines = append(lines, detailLine{color: "#B0B0B0"}, detailLine{text: ansi.Truncate(heading, width, "…"), color: "#38BDF8", bold: true})
 		switch {
 		case m.filesLoading && len(m.files) == 0:
 			// The initial load has no previous list to display.
