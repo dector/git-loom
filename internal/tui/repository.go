@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -25,8 +25,15 @@ type repository struct {
 	history        *history
 }
 
-func readRepository() (repository, error) {
-	r, err := git.PlainOpenWithOptions(".", &git.PlainOpenOptions{
+func openLocalRepo(path string) (repository, error) {
+	if path == "" {
+		return repository{}, errors.New("local Git repository path is empty")
+	}
+	directory, err := filepath.Abs(path)
+	if err != nil {
+		return repository{}, fmt.Errorf("resolve Git repository path: %w", err)
+	}
+	r, err := git.PlainOpenWithOptions(directory, &git.PlainOpenOptions{
 		DetectDotGit: true, EnableDotGitCommonDir: true,
 	})
 	if err != nil {
@@ -34,10 +41,6 @@ func readRepository() (repository, error) {
 	}
 	if _, err := r.Worktree(); err != nil {
 		return repository{}, fmt.Errorf("read Git worktree: %w", err)
-	}
-	directory, err := os.Getwd()
-	if err != nil {
-		return repository{}, fmt.Errorf("read working directory: %w", err)
 	}
 	head, err := r.Reference(plumbing.HEAD, false)
 	if err != nil {

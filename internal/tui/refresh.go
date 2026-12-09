@@ -25,11 +25,12 @@ func (m *Model) refreshRepository() tea.Cmd {
 	ctx := m.workingContext
 	m.refreshRequestID++
 	requestID, count := m.refreshRequestID, max(1, m.commitCount())
+	directory := m.directory
 	return func() tea.Msg {
 		if ctx.Err() != nil {
 			return nil
 		}
-		repo, err := readRepository()
+		repo, err := openLocalRepo(directory)
 		result := repositoryRefreshMsg{requestID: requestID, repository: repo, err: err}
 		if err != nil {
 			return result

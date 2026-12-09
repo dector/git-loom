@@ -6,17 +6,28 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"gitloom/internal/tui"
+	"gitloom/pkg/gitloom"
+	"gitloom/pkg/vcp"
 )
 
 func main() {
-	model, err := tui.New()
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	directory, err := os.Getwd()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return fmt.Errorf("read working directory: %w", err)
 	}
-	if _, err := tea.NewProgram(model).Run(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+	model, err := gitloom.New(vcp.Git{
+		Backend: vcp.Local{Path: directory},
+	})
+	if err != nil {
+		return err
 	}
+	_, err = tea.NewProgram(model).Run()
+	return err
 }

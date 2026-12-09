@@ -93,8 +93,8 @@ type Model struct {
 	diffRequestID                    uint64
 }
 
-func New() (Model, error) {
-	repo, err := readRepository()
+func New(path string) (Model, error) {
+	repo, err := openLocalRepo(path)
 	if err != nil {
 		return Model{}, err
 	}
