@@ -23,7 +23,7 @@ type commitFilesMsg struct {
 func (m *Model) loadCommitFiles() tea.Cmd {
 	m.commitFilesRequestID++
 	m.commitFilesLoading, m.commitFilesError = true, ""
-	repo, id := m.history.repo, m.commitFilesRequestID
+	repo, id := m.localRepo, m.commitFilesRequestID
 	return func() tea.Msg {
 		networkMu.Lock()
 		defer networkMu.Unlock()

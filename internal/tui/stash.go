@@ -90,7 +90,7 @@ func (m *Model) handleStashKey(msg tea.KeyPressMsg) tea.Cmd {
 		for i, file := range m.stashFiles {
 			paths[i] = file.path
 		}
-		text, repo := strings.TrimSpace(string(m.stashDraft)), m.history.repo
+		text, repo := strings.TrimSpace(string(m.stashDraft)), m.localRepo
 		m.gitRunning, m.gitAction, m.stashError = true, "stash", ""
 		return func() tea.Msg {
 			networkMu.Lock()

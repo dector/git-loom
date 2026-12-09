@@ -39,7 +39,7 @@ func (m *Model) toggleStaging() tea.Cmd {
 	if row.staged {
 		action = "unstage"
 	}
-	repo, requestID := m.history.repo, m.filesRequestID
+	repo, requestID := m.localRepo, m.filesRequestID
 	m.gitRunning = true
 	m.gitAction = action
 	return func() tea.Msg {

@@ -81,7 +81,7 @@ func (m *Model) openCommit(all bool) tea.Cmd {
 	m.commitError = ""
 	m.prefix, m.pendingG = "", [3]bool{}
 	if !m.commitDraftLoaded {
-		text, err := readCommitDraft(m.history.repo)
+		text, err := readCommitDraft(m.localRepo)
 		if err != nil {
 			m.commitError = "Read draft: " + err.Error()
 		} else {
@@ -125,7 +125,7 @@ func (m *Model) handleCommitKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	if key == "esc" {
-		if err := saveCommitDraft(m.history.repo, string(m.commitDraft)); err != nil {
+		if err := saveCommitDraft(m.localRepo, string(m.commitDraft)); err != nil {
 			m.commitError = "Save draft: " + err.Error()
 			return nil
 		}
@@ -165,7 +165,7 @@ func (m *Model) handleCommitKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.commitError = "Write a commit subject on the first line."
 			return nil
 		}
-		if err := saveCommitDraft(m.history.repo, string(m.commitDraft)); err != nil {
+		if err := saveCommitDraft(m.localRepo, string(m.commitDraft)); err != nil {
 			m.commitError = "Save draft: " + err.Error()
 			return nil
 		}
@@ -232,7 +232,7 @@ func (m *Model) handleCommitKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m Model) runCommit(text string) tea.Cmd {
-	repo, all := m.history.repo, m.commitAll
+	repo, all := m.localRepo, m.commitAll
 	return func() tea.Msg {
 		networkMu.Lock()
 		defer networkMu.Unlock()

@@ -37,7 +37,7 @@ func (m *Model) refreshRepository() tea.Cmd {
 		}
 		result.working = readFiles(ctx, repo.files, "")
 		for len(result.batch.entries) < count && ctx.Err() == nil {
-			batch := repo.history.batch()
+			batch := readHistoryBatch(ctx, repo.history)
 			result.batch.entries = append(result.batch.entries, batch.entries...)
 			result.batch.done, result.batch.err = batch.done, batch.err
 			if batch.done || batch.err != nil {
@@ -45,7 +45,7 @@ func (m *Model) refreshRepository() tea.Cmd {
 			}
 		}
 		if ctx.Err() != nil {
-			repo.history.close()
+			repo.history.Close()
 			return nil
 		}
 		return result

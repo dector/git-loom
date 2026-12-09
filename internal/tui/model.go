@@ -4,7 +4,9 @@ import (
 	"context"
 
 	tea "charm.land/bubbletea/v2"
+	git "github.com/go-git/go-git/v5"
 
+	"gitloom/internal/history"
 	"gitloom/pkg/vcp"
 )
 
@@ -28,7 +30,9 @@ type Model struct {
 	refreshRequestID                 uint64
 	workingContext                   context.Context
 	cancelWorking                    context.CancelFunc
-	history                          *history
+	history                          history.Reader
+	historyGeneration                uint64
+	localRepo                        *git.Repository
 	fileReader                       vcp.FileReader
 	entries                          []logEntry
 	selected, offset                 int
@@ -106,7 +110,7 @@ func New(path string) (Model, error) {
 		renderCache:    &renderCache{},
 		workingContext: ctx, cancelWorking: cancel,
 		repository: cleanText(compactPath(repo.name)), revision: cleanText(repo.revision),
-		directory: repo.name, fileReader: repo.files,
+		directory: repo.name, fileReader: repo.files, localRepo: repo.localRepo,
 		history: repo.history, loading: true, softWrap: true, upstreamLoading: true,
 		entries:      []logEntry{{subject: "· Uncommitted changes"}},
 		filesLoading: true,
@@ -150,8 +154,8 @@ func (m Model) loadFileStats() tea.Cmd {
 
 func (m Model) loadBatch() tea.Cmd {
 	return func() tea.Msg {
-		result := m.history.batch()
-		result.source = m.history
+		result := readHistoryBatch(context.Background(), m.history)
+		result.generation = m.historyGeneration
 		return result
 	}
 }
@@ -246,7 +250,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case repositoryRefreshMsg:
 		if msg.requestID != m.refreshRequestID {
 			if msg.repository.history != nil {
-				msg.repository.history.close()
+				msg.repository.history.Close()
 			}
 			break
 		}
@@ -264,8 +268,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			break
 		}
-		m.history.close()
+		m.history.Close()
 		m.history = msg.repository.history
+		m.historyGeneration++
+		m.localRepo = msg.repository.localRepo
 		m.fileReader = msg.repository.files
 		m.repository = cleanText(compactPath(msg.repository.name))
 		m.revision = cleanText(msg.repository.revision)
@@ -318,7 +324,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.fileRowsDirty = true
 		}
 	case batchMsg:
-		if msg.source != m.history {
+		if msg.generation != m.historyGeneration {
 			break
 		}
 		m.entries = append(m.entries, msg.entries...)
@@ -381,7 +387,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.fileDiffs != nil {
 				m.fileDiffs.cancel()
 			}
-			return m, tea.Sequence(func() tea.Msg { m.history.close(); return nil }, tea.Quit)
+			return m, tea.Sequence(func() tea.Msg { m.history.Close(); return nil }, tea.Quit)
 		}
 	}
 	m.clampViewport()
