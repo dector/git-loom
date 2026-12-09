@@ -13,6 +13,8 @@ import (
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
+
+	"gitloom/internal/gitbackend"
 )
 
 // Serialize network operations so refresh and pull do not update refs together.
@@ -170,7 +172,7 @@ func pullCurrentBranch(ctx context.Context, repo *git.Repository, output *bytes.
 			return err
 		}
 	}
-	target, err := upstreamReference(repo, cfg, branch)
+	target, err := gitbackend.UpstreamReference(repo, cfg, branch)
 	if err != nil {
 		return err
 	}

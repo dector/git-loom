@@ -12,6 +12,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	git "github.com/go-git/go-git/v5"
+
+	"gitloom/internal/gitbackend"
 )
 
 func compactPath(path string) string {
@@ -73,21 +75,10 @@ func (m Model) checkUpstream() tea.Cmd {
 				output: strings.TrimSpace(output.String()), err: err,
 			})
 		}
-		head, err := repo.Head()
-		if err != nil || !head.Name().IsBranch() {
-			return result
-		}
-		branch := cfg.Branches[head.Name().Short()]
-		if branch == nil || branch.Remote == "" || branch.Merge == "" {
-			return result
-		}
-		upstream, err := upstreamReference(repo, cfg, branch)
-		if err != nil {
-			return result
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		result.ahead, result.behind, err = aheadBehind(ctx, repo, head.Hash(), upstream.Hash())
+		status, err := gitbackend.UpstreamStatus(ctx, repo, cfg)
+		result.ahead, result.behind = status.Ahead, status.Behind
 		if err != nil {
 			result.records = append(result.records, operationRecord{started: time.Now(), action: "count upstream commits", err: err})
 		}
