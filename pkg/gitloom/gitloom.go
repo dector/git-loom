@@ -10,7 +10,12 @@ import (
 	"gitloom/pkg/vcp"
 )
 
+// CloseRequestedMsg is emitted when the user asks to close Gitloom. The host
+// decides whether to remove the view or quit the program.
+type CloseRequestedMsg = tui.CloseRequestedMsg
+
 // New opens the configured repository and creates its Bubble Tea model.
+// The caller owns the terminal and handles CloseRequestedMsg.
 func New(source vcp.Source) (tea.Model, error) {
 	switch source := source.(type) {
 	case vcp.Git:

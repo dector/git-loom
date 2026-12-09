@@ -28,6 +28,23 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	_, err = tea.NewProgram(model).Run()
+	_, err = tea.NewProgram(standalone{Model: model}).Run()
 	return err
+}
+
+type standalone struct{ tea.Model }
+
+func (m standalone) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if _, ok := msg.(gitloom.CloseRequestedMsg); ok {
+		return m, tea.Quit
+	}
+	var cmd tea.Cmd
+	m.Model, cmd = m.Model.Update(msg)
+	return m, cmd
+}
+
+func (m standalone) View() tea.View {
+	view := m.Model.View()
+	view.AltScreen = true
+	return view
 }

@@ -18,6 +18,8 @@ const (
 	focusDetails
 )
 
+type CloseRequestedMsg struct{}
+
 type Model struct {
 	renderCache                      *renderCache
 	width, height                    int
@@ -382,10 +384,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				break
 			}
 		}
-		var quit bool
+		var closeRequested bool
 		inPrefix := m.prefix != ""
 		stageKey := m.stageFiles != nil && !inPrefix && !m.helpOpen && !m.operationsOpen && m.focus == focusFiles && (msg.String() == " " || msg.String() == "space")
-		refreshFiles, quit = m.handleKey(msg.String())
+		refreshFiles, closeRequested = m.handleKey(msg.String())
 		if stageKey {
 			commands = append(commands, m.toggleStaging())
 		}
@@ -397,7 +399,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			commands = append(commands, m.refreshRepository())
 			commands = append(commands, m.startUpstreamCheck())
 		}
-		if quit {
+		if closeRequested {
 			if m.cancelFiles != nil {
 				m.cancelFiles()
 			}
@@ -405,7 +407,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.fileDiffs != nil {
 				m.fileDiffs.cancel()
 			}
-			return m, tea.Sequence(func() tea.Msg { m.history.Close(); return nil }, tea.Quit)
+			return m, func() tea.Msg {
+				m.history.Close()
+				return CloseRequestedMsg{}
+			}
 		}
 	}
 	m.clampViewport()
@@ -590,6 +595,5 @@ func (m Model) View() tea.View {
 	} else if m.stashOpen {
 		view.Content, view.Cursor = renderStashDialog(m, view.Content)
 	}
-	view.AltScreen = true
 	return view
 }
