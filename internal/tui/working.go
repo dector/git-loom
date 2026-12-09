@@ -9,9 +9,10 @@ type workingMsg struct {
 
 // Working totals have their own snapshot, independent of the selected commit.
 func (m Model) loadWorking() tea.Cmd {
-	ctx, repo, requestID := m.workingContext, m.history.repo, m.refreshRequestID
+	ctx, reader, diffRepo := m.workingContext, m.fileReader, m.history.repo
+	requestID := m.refreshRequestID
 	return func() tea.Msg {
-		result := readFiles(ctx, repo, "")
+		result := readFiles(ctx, reader, diffRepo, "")
 		if ctx.Err() != nil {
 			return nil
 		}

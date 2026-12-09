@@ -16,6 +16,9 @@ import (
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
+
+	"gitloom/internal/gitbackend"
+	"gitloom/pkg/vcp"
 )
 
 const batchSize = 200
@@ -23,6 +26,7 @@ const batchSize = 200
 type repository struct {
 	name, revision string
 	history        *history
+	files          vcp.FileReader
 }
 
 func openLocalRepo(path string) (repository, error) {
@@ -53,6 +57,7 @@ func openLocalRepo(path string) (repository, error) {
 	return repository{
 		name: directory, revision: revision,
 		history: &history{repo: r},
+		files:   gitbackend.NewFileReader(r),
 	}, nil
 }
 

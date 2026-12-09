@@ -4,6 +4,8 @@ import (
 	"context"
 
 	tea "charm.land/bubbletea/v2"
+
+	"gitloom/pkg/vcp"
 )
 
 type panelFocus int
@@ -27,6 +29,7 @@ type Model struct {
 	workingContext                   context.Context
 	cancelWorking                    context.CancelFunc
 	history                          *history
+	fileReader                       vcp.FileReader
 	entries                          []logEntry
 	selected, offset                 int
 	pendingG                         [3]bool
@@ -103,8 +106,8 @@ func New(path string) (Model, error) {
 		renderCache:    &renderCache{},
 		workingContext: ctx, cancelWorking: cancel,
 		repository: cleanText(compactPath(repo.name)), revision: cleanText(repo.revision),
-		directory: repo.name,
-		history:   repo.history, loading: true, softWrap: true, upstreamLoading: true,
+		directory: repo.name, fileReader: repo.files,
+		history: repo.history, loading: true, softWrap: true, upstreamLoading: true,
 		entries:      []logEntry{{subject: "· Uncommitted changes"}},
 		filesLoading: true,
 	}, nil
@@ -116,12 +119,12 @@ func (m Model) Init() tea.Cmd {
 
 func (m *Model) loadFiles() tea.Cmd {
 	revision := m.entries[m.selected].fullHash
-	repo, requestID := m.history.repo, m.filesRequestID
+	reader, requestID := m.fileReader, m.filesRequestID
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancelFiles = cancel
 	return func() tea.Msg {
 		defer cancel()
-		result := readFileList(ctx, repo, revision)
+		result := readFileList(ctx, reader, revision)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -263,6 +266,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.history.close()
 		m.history = msg.repository.history
+		m.fileReader = msg.repository.files
 		m.repository = cleanText(compactPath(msg.repository.name))
 		m.revision = cleanText(msg.repository.revision)
 		m.replaceEntries(msg.batch.entries, msg.working)
