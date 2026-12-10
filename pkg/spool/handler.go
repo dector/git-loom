@@ -34,7 +34,9 @@ type ResolveFunc func(ctx context.Context, worktree string, method strand.Method
 // A nil Capabilities function advertises no writes. When present it must report
 // caller-specific permissions, and Spool filters out unimplemented operations.
 // Nil operation functions are unavailable to the caller. To advertise commit,
-// provide both CommitPreview and Commit. UpstreamStatus uses cached refs only.
+// provide both CommitPreview and Commit. UpstreamStatus uses cached refs only;
+// Fetch may update refs. Pull and Push act on the current branch using the
+// host's Git configuration.
 // Output returned by write handlers must be safe to expose to the caller.
 type Operations struct {
 	Capabilities   func(context.Context) (strand.CapabilitiesResult, error)
@@ -48,6 +50,9 @@ type Operations struct {
 	Unstage        func(context.Context, strand.StageParams) (strand.StageResult, error)
 	Commit         func(context.Context, strand.CommitParams) (strand.CommitResult, error)
 	Stash          func(context.Context, strand.StashParams) (strand.OperationResult, error)
+	Pull           func(context.Context) (strand.OperationResult, error)
+	Push           func(context.Context) (strand.OperationResult, error)
+	Fetch          func(context.Context) (strand.UpstreamResult, error)
 }
 
 // Handler serves Strand JSON requests over HTTP POST. Mount it at the final RPC
@@ -96,7 +101,8 @@ func dispatch(ctx context.Context, resolve ResolveFunc, request strand.Request) 
 	var commit strand.CommitParams
 	var stash strand.StashParams
 	switch request.Method {
-	case strand.MethodCapabilities, strand.MethodRepositoryInfo, strand.MethodUpstreamStatus, strand.MethodCommitPreview:
+	case strand.MethodCapabilities, strand.MethodRepositoryInfo, strand.MethodUpstreamStatus, strand.MethodCommitPreview,
+		strand.MethodPull, strand.MethodPush, strand.MethodFetch:
 		var params map[string]json.RawMessage
 		if len(request.Params) != 0 && (!decodeObject(request.Params, &params) || len(params) != 0) {
 			return nil, rpcError(strand.CodeInvalidRequest, "method takes no parameters")
@@ -144,17 +150,21 @@ func dispatch(ctx context.Context, resolve ResolveFunc, request strand.Request) 
 			if err != nil {
 				return nil, err
 			}
-			if ops.Stage != nil && slices.Contains(allowed.Writes, strand.MethodStage) {
-				result.Writes = append(result.Writes, strand.MethodStage)
-			}
-			if ops.Unstage != nil && slices.Contains(allowed.Writes, strand.MethodUnstage) {
-				result.Writes = append(result.Writes, strand.MethodUnstage)
-			}
-			if ops.CommitPreview != nil && ops.Commit != nil && slices.Contains(allowed.Writes, strand.MethodCommit) {
-				result.Writes = append(result.Writes, strand.MethodCommit)
-			}
-			if ops.Stash != nil && slices.Contains(allowed.Writes, strand.MethodStash) {
-				result.Writes = append(result.Writes, strand.MethodStash)
+			for _, op := range []struct {
+				method      strand.Method
+				implemented bool
+			}{
+				{strand.MethodStage, ops.Stage != nil},
+				{strand.MethodUnstage, ops.Unstage != nil},
+				{strand.MethodCommit, ops.CommitPreview != nil && ops.Commit != nil},
+				{strand.MethodStash, ops.Stash != nil},
+				{strand.MethodPull, ops.Pull != nil},
+				{strand.MethodPush, ops.Push != nil},
+				{strand.MethodFetch, ops.Fetch != nil},
+			} {
+				if op.implemented && slices.Contains(allowed.Writes, op.method) {
+					result.Writes = append(result.Writes, op.method)
+				}
 			}
 		}
 		return result, nil
@@ -178,10 +188,14 @@ func dispatch(ctx context.Context, resolve ResolveFunc, request strand.Request) 
 		if ops.CommitPreview != nil {
 			return readResult(ops.CommitPreview(ctx))
 		}
-	case strand.MethodUpstreamStatus:
-		if ops.UpstreamStatus != nil {
-			result, err := ops.UpstreamStatus(ctx)
-			if err != nil && len(result.Operations) == 0 {
+	case strand.MethodUpstreamStatus, strand.MethodFetch:
+		run := ops.UpstreamStatus
+		if request.Method == strand.MethodFetch {
+			run = ops.Fetch
+		}
+		if run != nil {
+			result, err := run(ctx)
+			if err != nil && result.Ahead == 0 && result.Behind == 0 && len(result.Operations) == 0 {
 				return nil, err
 			}
 			return result, err
@@ -208,11 +222,15 @@ func dispatch(ctx context.Context, resolve ResolveFunc, request strand.Request) 
 		}
 	case strand.MethodStash:
 		if ops.Stash != nil {
-			result, err := ops.Stash(ctx, stash)
-			if err != nil && result.Output == "" {
-				return nil, err
-			}
-			return result, err
+			return outputResult(ops.Stash(ctx, stash))
+		}
+	case strand.MethodPull, strand.MethodPush:
+		run := ops.Pull
+		if request.Method == strand.MethodPush {
+			run = ops.Push
+		}
+		if run != nil {
+			return outputResult(run(ctx))
 		}
 	}
 	return nil, rpcError(strand.CodeForbidden, "operation is not available for this worktree")
@@ -223,6 +241,13 @@ func readResult[T any](result T, err error) (any, error) {
 		return nil, err
 	}
 	return result, nil
+}
+
+func outputResult(result strand.OperationResult, err error) (any, error) {
+	if err != nil && result.Output == "" {
+		return nil, err
+	}
+	return result, err
 }
 
 func validPath(path string) bool {

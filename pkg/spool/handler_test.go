@@ -26,7 +26,7 @@ func TestTugSpoolRoundTrip(t *testing.T) {
 		}
 		return spool.Operations{
 			Capabilities: func(context.Context) (strand.CapabilitiesResult, error) {
-				writes := []strand.Method{strand.MethodPush} // This adapter cannot dispatch push yet.
+				writes := []strand.Method{strand.MethodPush} // This worktree has no push callback.
 				if canStage.Load() {
 					writes = append(writes, strand.MethodStage)
 				}
@@ -96,5 +96,82 @@ func TestTugSpoolRoundTrip(t *testing.T) {
 	rpcErr, ok := errors.AsType[*strand.RPCError](err)
 	if !ok || rpcErr.Code != strand.CodeForbidden || denied.Staged != nil || stageCalls.Load() != 1 {
 		t.Fatalf("expected a forbidden error without staging, got result %+v, error %v, calls %d", denied, err, stageCalls.Load())
+	}
+}
+
+func TestTugSpoolCommitAndStash(t *testing.T) {
+	const id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const path = "docs/a b.md"
+	const message = "Subject\n\nBody"
+	var stashCalls atomic.Int32
+	host := httptest.NewServer(spool.Handler(func(context.Context, string, strand.Method) (spool.Operations, error) {
+		return spool.Operations{
+			Capabilities: func(context.Context) (strand.CapabilitiesResult, error) {
+				return strand.CapabilitiesResult{Writes: []strand.Method{strand.MethodCommit, strand.MethodStash}}, nil
+			},
+			CommitPreview: func(context.Context) (strand.CommitPreviewResult, error) {
+				hooks := 1
+				return strand.CommitPreviewResult{
+					Files:     []strand.CommitFile{{Path: path, Unstaged: true, AutoStage: true}},
+					HookCount: &hooks,
+				}, nil
+			},
+			Commit: func(_ context.Context, params strand.CommitParams) (strand.CommitResult, error) {
+				if params.Message != message || !params.AllTracked {
+					return strand.CommitResult{}, strand.RPCError{Code: strand.CodeInvalidRequest, Message: "unexpected commit params"}
+				}
+				return strand.CommitResult{ID: id, Output: "hook ran"}, nil
+			},
+			Stash: func(_ context.Context, params strand.StashParams) (strand.OperationResult, error) {
+				stashCalls.Add(1)
+				if !slices.Equal(params.Paths, []string{path}) || params.Message != "WIP" {
+					return strand.OperationResult{}, strand.RPCError{Code: strand.CodeInvalidRequest, Message: "unexpected stash params"}
+				}
+				return strand.OperationResult{Output: "stash output"}, strand.RPCError{Code: strand.CodeOperationFailed, Message: "stash failed"}
+			},
+		}, nil
+	}))
+	t.Cleanup(host.Close)
+
+	client, err := tug.NewClient(host.URL, "project", host.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+
+	var capabilities strand.CapabilitiesResult
+	if err := client.Call(ctx, strand.MethodCapabilities, nil, &capabilities); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(capabilities.Writes, []strand.Method{strand.MethodCommit, strand.MethodStash}) {
+		t.Fatalf("unexpected capabilities: %v", capabilities.Writes)
+	}
+
+	var preview strand.CommitPreviewResult
+	if err := client.Call(ctx, strand.MethodCommitPreview, nil, &preview); err != nil {
+		t.Fatal(err)
+	}
+	wantFiles := []strand.CommitFile{{Path: path, Unstaged: true, AutoStage: true}}
+	if !slices.Equal(preview.Files, wantFiles) || preview.HookCount == nil || *preview.HookCount != 1 {
+		t.Fatalf("unexpected preview: %+v", preview)
+	}
+
+	var commit strand.CommitResult
+	if err := client.Call(ctx, strand.MethodCommit, strand.CommitParams{Message: message, AllTracked: true}, &commit); err != nil {
+		t.Fatal(err)
+	}
+	if commit.ID != id || commit.Output != "hook ran" {
+		t.Fatalf("unexpected commit result: %+v", commit)
+	}
+
+	var stash strand.OperationResult
+	err = client.Call(ctx, strand.MethodStash, strand.StashParams{Paths: []string{path}, Message: "WIP"}, &stash)
+	if rpcErr, ok := errors.AsType[*strand.RPCError](err); !ok || rpcErr.Code != strand.CodeOperationFailed || stash.Output != "stash output" || stashCalls.Load() != 1 {
+		t.Fatalf("expected partial stash result, got %+v and %v (calls: %d)", stash, err, stashCalls.Load())
+	}
+
+	err = client.Call(ctx, strand.MethodStash, strand.StashParams{}, nil)
+	if rpcErr, ok := errors.AsType[*strand.RPCError](err); !ok || rpcErr.Code != strand.CodeInvalidRequest || stashCalls.Load() != 1 {
+		t.Fatalf("expected empty stash selection to be rejected without a callback, got %v (calls: %d)", err, stashCalls.Load())
 	}
 }
