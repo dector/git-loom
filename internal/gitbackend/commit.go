@@ -1,11 +1,13 @@
 package gitbackend
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/go-git/go-billy/v5"
 	git "github.com/go-git/go-git/v5"
@@ -50,51 +52,112 @@ func (c localCommitter) Files(ctx context.Context) ([]repository.CommitFile, err
 	return files, nil
 }
 
-func (c localCommitter) Commit(text string, all bool) (string, error) {
+func (c localCommitter) Commit(ctx context.Context, text string, all bool) (hash, output string, err error) {
 	worktree, err := c.repo.Worktree()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	// The embedded commit API does not finish multi-step Git operations.
-	// Leave their parent/state bookkeeping to Git rather than losing it.
-	fs, err := draftFilesystem(c.repo)
+	fs, err := repositoryFilesystem(c.repo)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	for _, path := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"} {
-		if _, err := fs.Stat(path); err == nil {
-			return "", fmt.Errorf("finish the active merge, rebase, or cherry-pick with Git before committing here")
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return "", err
+	if err := c.checkCommitState(fs); err != nil {
+		return "", "", err
+	}
+	hooks, err := c.findCommitHooks(worktree.Filesystem.Root(), fs)
+	if err != nil {
+		return "", "", fmt.Errorf("find commit hooks: %w", err)
+	}
+	var log bytes.Buffer
+	defer func() { output = strings.TrimSpace(log.String()) }()
+	if len(hooks.paths) != 0 {
+		if all {
+			// Prepare the index once so hooks see the intended changes and any
+			// index edits they make are not overwritten by CommitOptions.All.
+			if err := stageTrackedChanges(worktree); err != nil {
+				return "", "", err
+			}
+			all = false
+		}
+		if err := hooks.run(ctx, &log, "pre-commit"); err != nil {
+			return "", "", err
+		}
+		text, err = hooks.prepareMessage(ctx, &log, text)
+		if err != nil {
+			return "", "", err
+		}
+		if err := c.checkCommitState(fs); err != nil {
+			return "", "", err
 		}
 	}
-	// Never let an unresolved index turn into an accidental merge commit.
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
+	id, err := worktree.Commit(text, &git.CommitOptions{All: all})
+	if err != nil {
+		return "", "", err
+	}
+	if err := hooks.run(ctx, &log, "post-commit"); err != nil {
+		// HEAD already changed. Log the hook failure without inviting a retry.
+		fmt.Fprintf(&log, "\nWarning: %v\n", err)
+	}
+	return id.String(), "", nil
+}
+
+func (c localCommitter) checkCommitState(fs billy.Filesystem) error {
+	// The embedded commit API does not finish multi-step Git operations.
+	for _, path := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"} {
+		if _, err := fs.Stat(path); err == nil {
+			return fmt.Errorf("finish the active merge, rebase, or cherry-pick with Git before committing here")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
 	idx, err := c.repo.Storer.Index()
 	if err != nil {
-		return "", err
+		return err
 	}
 	for _, entry := range idx.Entries {
 		if entry.Stage != 0 {
-			return "", fmt.Errorf("resolve conflicts before committing")
+			return fmt.Errorf("resolve conflicts before committing")
 		}
 	}
-	hash, err := worktree.Commit(text, &git.CommitOptions{All: all})
-	if err != nil {
-		return "", err
-	}
-	return hash.String(), nil
+	return nil
 }
 
-func draftFilesystem(repo *git.Repository) (billy.Filesystem, error) {
+func stageTrackedChanges(worktree *git.Worktree) error {
+	status, err := worktree.Status()
+	if err != nil {
+		return err
+	}
+	for path, state := range status {
+		if state.Worktree != git.Modified && state.Worktree != git.Deleted {
+			continue
+		}
+		info, err := worktree.Filesystem.Lstat(path)
+		if err == nil && info.IsDir() {
+			return fmt.Errorf("cannot auto-stage %q: path is a directory", path)
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err := worktree.AddWithOptions(&git.AddOptions{Path: path, SkipStatus: true}); err != nil {
+			return fmt.Errorf("auto-stage %q: %w", path, err)
+		}
+	}
+	return nil
+}
+
+func repositoryFilesystem(repo *git.Repository) (billy.Filesystem, error) {
 	storage, ok := repo.Storer.(interface{ Filesystem() billy.Filesystem })
 	if !ok {
-		return nil, fmt.Errorf("repository has no draft filesystem")
+		return nil, fmt.Errorf("repository has no on-disk filesystem")
 	}
 	return storage.Filesystem(), nil
 }
 
 func (c localCommitter) ReadDraft() (string, error) {
-	fs, err := draftFilesystem(c.repo)
+	fs, err := repositoryFilesystem(c.repo)
 	if err != nil {
 		return "", err
 	}
@@ -111,7 +174,7 @@ func (c localCommitter) ReadDraft() (string, error) {
 }
 
 func (c localCommitter) SaveDraft(text string) error {
-	fs, err := draftFilesystem(c.repo)
+	fs, err := repositoryFilesystem(c.repo)
 	if err != nil {
 		return err
 	}

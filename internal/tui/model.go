@@ -71,6 +71,8 @@ type Model struct {
 	commitClearedDraft               []rune
 	commitClearedCursor              int
 	commitError                      string
+	commitHooks                      int
+	commitHooksError                 string
 	commitFiles                      []repository.CommitFile
 	commitFilesLoading               bool
 	commitFilesError                 string
@@ -240,14 +242,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.requestID == m.commitFilesRequestID {
 			m.commitFilesLoading = false
 			m.commitFiles = msg.files
+			if msg.hookErr != nil {
+				m.commitHooksError = cleanText(msg.hookErr.Error())
+			} else {
+				m.commitHooks = msg.hooks
+			}
 			if msg.err != nil {
 				m.commitFilesError = cleanText(msg.err.Error())
 			}
 		}
 	case commitResultMsg:
 		m.gitRunning = false
+		output := msg.hash
+		if msg.output != "" {
+			if output != "" {
+				output += "\n"
+			}
+			output += msg.output
+		}
 		commands = append(commands, m.recordOperation(operationRecord{
-			started: msg.started, action: "git commit", output: msg.hash, err: msg.err,
+			started: msg.started, action: "git commit", output: output, err: msg.err,
 		}))
 		if msg.err != nil {
 			m.commitError = cleanText(msg.err.Error())

@@ -41,7 +41,8 @@ type Stager func(paths []string, stage bool) (staged map[string]bool, err error)
 // Committer provides commit status, creation, and draft storage.
 type Committer interface {
 	Files(context.Context) ([]CommitFile, error)
-	Commit(text string, all bool) (hash string, err error)
+	HookCount() (int, error)
+	Commit(ctx context.Context, text string, all bool) (hash, output string, err error)
 	ReadDraft() (string, error)
 	SaveDraft(text string) error // An empty draft is removed.
 }

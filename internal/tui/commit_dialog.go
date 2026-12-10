@@ -93,11 +93,27 @@ func renderCommitDialog(m Model, behind string) (string, *tea.Cursor) {
 				dialogMuted + "Esc save/close" + dialogText,
 			}
 		}
+		if m.commitHooks > 0 {
+			hint := fmt.Sprintf("%d hooks", m.commitHooks)
+			if m.commitHooks == 1 {
+				hint = "1 hook"
+			}
+			if ansi.StringWidth(footer[0])+3+len(hint) <= inner {
+				footer[0] += dialogMuted + " · " + dialogAccent + hint + dialogText
+			} else {
+				title = " Commit · " + hint + " "
+				if ansi.StringWidth(title) > width-2 {
+					title = " " + hint + " "
+				}
+			}
+		}
 		status := ""
 		if m.gitRunning {
 			status = dialogAccent + "Committing…" + dialogText
 		} else if m.commitError != "" {
 			status = dialogWarning + cleanText(m.commitError) + dialogText
+		} else if m.commitHooksError != "" {
+			status = dialogWarning + "Hooks: " + m.commitHooksError + dialogText
 		} else if count > 72 {
 			status = dialogWarning + "Long subject — consider keeping it under 72 characters." + dialogText
 		}

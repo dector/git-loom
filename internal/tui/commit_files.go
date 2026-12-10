@@ -14,11 +14,14 @@ type commitFilesMsg struct {
 	requestID uint64
 	files     []repository.CommitFile
 	err       error
+	hooks     int
+	hookErr   error
 }
 
 func (m *Model) loadCommitFiles() tea.Cmd {
 	m.commitFilesRequestID++
 	m.commitFilesLoading, m.commitFilesError = true, ""
+	m.commitHooks, m.commitHooksError = 0, ""
 	committer, id, ctx := m.committer, m.commitFilesRequestID, m.viewContext
 	return func() tea.Msg {
 		if !networkMu.lockContext(ctx) {
@@ -27,6 +30,7 @@ func (m *Model) loadCommitFiles() tea.Cmd {
 		defer networkMu.Unlock()
 		result := commitFilesMsg{requestID: id}
 		result.files, result.err = committer.Files(ctx)
+		result.hooks, result.hookErr = committer.HookCount()
 		if ctx.Err() != nil {
 			return nil
 		}

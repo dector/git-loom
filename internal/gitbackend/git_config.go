@@ -11,12 +11,12 @@ import (
 	"strings"
 
 	"github.com/go-git/gcfg"
+	"github.com/go-git/go-billy/v5"
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
 	format "github.com/go-git/go-git/v5/plumbing/format/config"
 	"github.com/go-git/go-git/v5/storage"
-	"github.com/go-git/go-git/v5/storage/filesystem"
 )
 
 // networkConfigStorage keeps effective configuration strictly in memory. All
@@ -54,7 +54,34 @@ func openNetworkRepository(directory string) (*git.Repository, error) {
 	if err != nil {
 		return nil, err
 	}
-	fs := repo.Storer.(*filesystem.Storage).Filesystem()
+	fs, err := repositoryFilesystem(repo)
+	if err != nil {
+		return nil, err
+	}
+	effective, err := effectiveGitConfig(repo, fs)
+	if err != nil {
+		return nil, err
+	}
+	repo.Storer = &networkConfigStorage{Storer: repo.Storer, effective: effective}
+	return repo, nil
+}
+
+func commonGitDir(gitdir string) (string, error) {
+	common, err := os.ReadFile(filepath.Join(gitdir, "commondir"))
+	if os.IsNotExist(err) {
+		return gitdir, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	dir := strings.TrimSpace(string(common))
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(gitdir, dir)
+	}
+	return dir, nil
+}
+
+func effectiveGitConfig(repo *git.Repository, fs billy.Filesystem) (*config.Config, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
@@ -94,16 +121,11 @@ func openNetworkRepository(directory string) (*git.Repository, error) {
 	}
 	// In a linked worktree, config lives in the common directory; relative
 	// includes must be resolved from there, not the worktree's git directory.
-	localName := filepath.Join(fs.Root(), "config")
-	if common, e := os.ReadFile(filepath.Join(fs.Root(), "commondir")); e == nil {
-		dir := strings.TrimSpace(string(common))
-		if !filepath.IsAbs(dir) {
-			dir = filepath.Join(fs.Root(), dir)
-		}
-		localName = filepath.Join(dir, "config")
-	} else if !os.IsNotExist(e) {
-		return nil, e
+	common, err := commonGitDir(fs.Root())
+	if err != nil {
+		return nil, err
 	}
+	localName := filepath.Join(common, "config")
 	local, err := fs.Open("config")
 	if err != nil {
 		return nil, err
@@ -151,8 +173,7 @@ func openNetworkRepository(directory string) (*git.Repository, error) {
 	if err != nil {
 		return nil, fmt.Errorf("effective git config: %w", err)
 	}
-	repo.Storer = &networkConfigStorage{Storer: repo.Storer, effective: effective}
-	return repo, nil
+	return effective, nil
 }
 
 type networkConfigLoader struct {

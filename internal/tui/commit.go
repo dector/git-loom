@@ -10,7 +10,7 @@ import (
 
 type commitResultMsg struct {
 	started       time.Time
-	hash          string
+	hash, output  string
 	err, draftErr error
 }
 
@@ -173,12 +173,14 @@ func (m *Model) handleCommitKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m Model) runCommit(text string) tea.Cmd {
-	committer, all := m.committer, m.commitAll
+	committer, all, ctx := m.committer, m.commitAll, m.viewContext
 	return func() tea.Msg {
-		networkMu.Lock()
+		if !networkMu.lockContext(ctx) {
+			return nil
+		}
 		defer networkMu.Unlock()
 		result := commitResultMsg{started: time.Now()}
-		result.hash, result.err = committer.Commit(text, all)
+		result.hash, result.output, result.err = committer.Commit(ctx, text, all)
 		if result.err == nil {
 			result.draftErr = committer.SaveDraft("")
 		}
