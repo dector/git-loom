@@ -33,17 +33,21 @@ type ResolveFunc func(ctx context.Context, worktree string, method strand.Method
 //
 // A nil Capabilities function advertises no writes. When present it must report
 // caller-specific permissions, and Spool filters out unimplemented operations.
-// Nil operation functions are unavailable to the caller. UpstreamStatus must
-// use cached refs only.
+// Nil operation functions are unavailable to the caller. To advertise commit,
+// provide both CommitPreview and Commit. UpstreamStatus uses cached refs only.
+// Output returned by write handlers must be safe to expose to the caller.
 type Operations struct {
 	Capabilities   func(context.Context) (strand.CapabilitiesResult, error)
 	RepositoryInfo func(context.Context) (strand.RepositoryInfoResult, error)
 	History        func(context.Context, strand.HistoryParams) (strand.HistoryResult, error)
 	Changes        func(context.Context, strand.ChangesParams) (strand.ChangesResult, error)
 	Diff           func(context.Context, strand.DiffParams) (strand.DiffResult, error)
+	CommitPreview  func(context.Context) (strand.CommitPreviewResult, error)
 	UpstreamStatus func(context.Context) (strand.UpstreamResult, error)
 	Stage          func(context.Context, strand.StageParams) (strand.StageResult, error)
 	Unstage        func(context.Context, strand.StageParams) (strand.StageResult, error)
+	Commit         func(context.Context, strand.CommitParams) (strand.CommitResult, error)
+	Stash          func(context.Context, strand.StashParams) (strand.OperationResult, error)
 }
 
 // Handler serves Strand JSON requests over HTTP POST. Mount it at the final RPC
@@ -89,8 +93,10 @@ func dispatch(ctx context.Context, resolve ResolveFunc, request strand.Request) 
 	var changes strand.ChangesParams
 	var diff strand.DiffParams
 	var stage strand.StageParams
+	var commit strand.CommitParams
+	var stash strand.StashParams
 	switch request.Method {
-	case strand.MethodCapabilities, strand.MethodRepositoryInfo, strand.MethodUpstreamStatus:
+	case strand.MethodCapabilities, strand.MethodRepositoryInfo, strand.MethodUpstreamStatus, strand.MethodCommitPreview:
 		var params map[string]json.RawMessage
 		if len(request.Params) != 0 && (!decodeObject(request.Params, &params) || len(params) != 0) {
 			return nil, rpcError(strand.CodeInvalidRequest, "method takes no parameters")
@@ -108,13 +114,16 @@ func dispatch(ctx context.Context, resolve ResolveFunc, request strand.Request) 
 			return nil, rpcError(strand.CodeInvalidRequest, "expected a literal worktree-relative path and an empty revision or full commit ID")
 		}
 	case strand.MethodStage, strand.MethodUnstage:
-		if !decodeObject(request.Params, &stage) || len(stage.Paths) == 0 {
-			return nil, rpcError(strand.CodeInvalidRequest, "operation requires paths")
+		if !decodeObject(request.Params, &stage) || !validPaths(stage.Paths) {
+			return nil, rpcError(strand.CodeInvalidRequest, "operation requires literal worktree-relative paths")
 		}
-		for _, path := range stage.Paths {
-			if !validPath(path) {
-				return nil, rpcError(strand.CodeInvalidRequest, "expected a literal worktree-relative path")
-			}
+	case strand.MethodCommit:
+		if !decodeObject(request.Params, &commit) || strings.TrimSpace(commit.Message) == "" {
+			return nil, rpcError(strand.CodeInvalidRequest, "commit requires a message")
+		}
+	case strand.MethodStash:
+		if !decodeObject(request.Params, &stash) || !validPaths(stash.Paths) {
+			return nil, rpcError(strand.CodeInvalidRequest, "stash requires literal worktree-relative paths")
 		}
 	default:
 		return nil, rpcError(strand.CodeUnknownMethod, "method is not implemented by Spool")
@@ -141,6 +150,12 @@ func dispatch(ctx context.Context, resolve ResolveFunc, request strand.Request) 
 			if ops.Unstage != nil && slices.Contains(allowed.Writes, strand.MethodUnstage) {
 				result.Writes = append(result.Writes, strand.MethodUnstage)
 			}
+			if ops.CommitPreview != nil && ops.Commit != nil && slices.Contains(allowed.Writes, strand.MethodCommit) {
+				result.Writes = append(result.Writes, strand.MethodCommit)
+			}
+			if ops.Stash != nil && slices.Contains(allowed.Writes, strand.MethodStash) {
+				result.Writes = append(result.Writes, strand.MethodStash)
+			}
 		}
 		return result, nil
 	case strand.MethodRepositoryInfo:
@@ -158,6 +173,10 @@ func dispatch(ctx context.Context, resolve ResolveFunc, request strand.Request) 
 	case strand.MethodDiffGet:
 		if ops.Diff != nil {
 			return readResult(ops.Diff(ctx, diff))
+		}
+	case strand.MethodCommitPreview:
+		if ops.CommitPreview != nil {
+			return readResult(ops.CommitPreview(ctx))
 		}
 	case strand.MethodUpstreamStatus:
 		if ops.UpstreamStatus != nil {
@@ -179,6 +198,22 @@ func dispatch(ctx context.Context, resolve ResolveFunc, request strand.Request) 
 			}
 			return result, err
 		}
+	case strand.MethodCommit:
+		if ops.Commit != nil {
+			result, err := ops.Commit(ctx, commit)
+			if err != nil && result == (strand.CommitResult{}) {
+				return nil, err
+			}
+			return result, err
+		}
+	case strand.MethodStash:
+		if ops.Stash != nil {
+			result, err := ops.Stash(ctx, stash)
+			if err != nil && result.Output == "" {
+				return nil, err
+			}
+			return result, err
+		}
 	}
 	return nil, rpcError(strand.CodeForbidden, "operation is not available for this worktree")
 }
@@ -192,6 +227,18 @@ func readResult[T any](result T, err error) (any, error) {
 
 func validPath(path string) bool {
 	return fs.ValidPath(path) && path != "." && !strings.ContainsRune(path, 0)
+}
+
+func validPaths(paths []string) bool {
+	if len(paths) == 0 {
+		return false
+	}
+	for _, path := range paths {
+		if !validPath(path) {
+			return false
+		}
+	}
+	return true
 }
 
 func validRevision(revision string) bool {
