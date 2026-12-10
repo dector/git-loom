@@ -4,6 +4,7 @@ package spool
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -27,16 +28,22 @@ type ResolveFunc func(ctx context.Context, worktree string, method strand.Method
 
 // Operations binds the app's handlers to a resolved worktree. The app owns
 // coordination of writes to the underlying worktree, including writes outside
-// Spool. Stage receives literal paths, not Git pathspecs. The app must preserve
-// that distinction when invoking its Git backend.
+// Spool. File paths are literal, not Git pathspecs. The app must preserve that
+// distinction and enforce its platform's path rules when invoking Git.
 //
 // A nil Capabilities function advertises no writes. When present it must report
 // caller-specific permissions, and Spool filters out unimplemented operations.
-// Nil History and Stage functions are unavailable to the caller.
+// Nil operation functions are unavailable to the caller. UpstreamStatus must
+// use cached refs only.
 type Operations struct {
-	Capabilities func(context.Context) (strand.CapabilitiesResult, error)
-	History      func(context.Context, strand.HistoryParams) (strand.HistoryResult, error)
-	Stage        func(context.Context, strand.StageParams) (strand.StageResult, error)
+	Capabilities   func(context.Context) (strand.CapabilitiesResult, error)
+	RepositoryInfo func(context.Context) (strand.RepositoryInfoResult, error)
+	History        func(context.Context, strand.HistoryParams) (strand.HistoryResult, error)
+	Changes        func(context.Context, strand.ChangesParams) (strand.ChangesResult, error)
+	Diff           func(context.Context, strand.DiffParams) (strand.DiffResult, error)
+	UpstreamStatus func(context.Context) (strand.UpstreamResult, error)
+	Stage          func(context.Context, strand.StageParams) (strand.StageResult, error)
+	Unstage        func(context.Context, strand.StageParams) (strand.StageResult, error)
 }
 
 // Handler serves Strand JSON requests over HTTP POST. Mount it at the final RPC
@@ -79,23 +86,33 @@ func Handler(resolve ResolveFunc) http.Handler {
 
 func dispatch(ctx context.Context, resolve ResolveFunc, request strand.Request) (any, error) {
 	var history strand.HistoryParams
+	var changes strand.ChangesParams
+	var diff strand.DiffParams
 	var stage strand.StageParams
 	switch request.Method {
-	case strand.MethodCapabilities:
+	case strand.MethodCapabilities, strand.MethodRepositoryInfo, strand.MethodUpstreamStatus:
 		var params map[string]json.RawMessage
 		if len(request.Params) != 0 && (!decodeObject(request.Params, &params) || len(params) != 0) {
-			return nil, rpcError(strand.CodeInvalidRequest, "capabilities takes no parameters")
+			return nil, rpcError(strand.CodeInvalidRequest, "method takes no parameters")
 		}
 	case strand.MethodHistoryList:
 		if !decodeObject(request.Params, &history) {
 			return nil, rpcError(strand.CodeInvalidRequest, "expected history parameters")
 		}
-	case strand.MethodStage:
+	case strand.MethodChangesList:
+		if !decodeObject(request.Params, &changes) || !validRevision(changes.Revision) {
+			return nil, rpcError(strand.CodeInvalidRequest, "expected an empty revision or a full commit ID")
+		}
+	case strand.MethodDiffGet:
+		if !decodeObject(request.Params, &diff) || !validRevision(diff.Revision) || !validPath(diff.Path) {
+			return nil, rpcError(strand.CodeInvalidRequest, "expected a literal worktree-relative path and an empty revision or full commit ID")
+		}
+	case strand.MethodStage, strand.MethodUnstage:
 		if !decodeObject(request.Params, &stage) || len(stage.Paths) == 0 {
-			return nil, rpcError(strand.CodeInvalidRequest, "stage requires paths")
+			return nil, rpcError(strand.CodeInvalidRequest, "operation requires paths")
 		}
 		for _, path := range stage.Paths {
-			if !fs.ValidPath(path) || path == "." || strings.ContainsRune(path, 0) {
+			if !validPath(path) {
 				return nil, rpcError(strand.CodeInvalidRequest, "expected a literal worktree-relative path")
 			}
 		}
@@ -121,19 +138,42 @@ func dispatch(ctx context.Context, resolve ResolveFunc, request strand.Request) 
 			if ops.Stage != nil && slices.Contains(allowed.Writes, strand.MethodStage) {
 				result.Writes = append(result.Writes, strand.MethodStage)
 			}
+			if ops.Unstage != nil && slices.Contains(allowed.Writes, strand.MethodUnstage) {
+				result.Writes = append(result.Writes, strand.MethodUnstage)
+			}
 		}
 		return result, nil
+	case strand.MethodRepositoryInfo:
+		if ops.RepositoryInfo != nil {
+			return readResult(ops.RepositoryInfo(ctx))
+		}
 	case strand.MethodHistoryList:
 		if ops.History != nil {
-			result, err := ops.History(ctx, history)
-			if err != nil {
+			return readResult(ops.History(ctx, history))
+		}
+	case strand.MethodChangesList:
+		if ops.Changes != nil {
+			return readResult(ops.Changes(ctx, changes))
+		}
+	case strand.MethodDiffGet:
+		if ops.Diff != nil {
+			return readResult(ops.Diff(ctx, diff))
+		}
+	case strand.MethodUpstreamStatus:
+		if ops.UpstreamStatus != nil {
+			result, err := ops.UpstreamStatus(ctx)
+			if err != nil && len(result.Operations) == 0 {
 				return nil, err
 			}
-			return result, nil
+			return result, err
 		}
-	case strand.MethodStage:
-		if ops.Stage != nil {
-			result, err := ops.Stage(ctx, stage)
+	case strand.MethodStage, strand.MethodUnstage:
+		run := ops.Stage
+		if request.Method == strand.MethodUnstage {
+			run = ops.Unstage
+		}
+		if run != nil {
+			result, err := run(ctx, stage)
 			if err != nil && result.Staged == nil {
 				return nil, err
 			}
@@ -141,6 +181,29 @@ func dispatch(ctx context.Context, resolve ResolveFunc, request strand.Request) 
 		}
 	}
 	return nil, rpcError(strand.CodeForbidden, "operation is not available for this worktree")
+}
+
+func readResult[T any](result T, err error) (any, error) {
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func validPath(path string) bool {
+	return fs.ValidPath(path) && path != "." && !strings.ContainsRune(path, 0)
+}
+
+func validRevision(revision string) bool {
+	if revision == "" {
+		return true
+	}
+	if len(revision) != 40 && len(revision) != 64 {
+		return false
+	}
+	var digest [32]byte
+	_, err := hex.Decode(digest[:], []byte(revision))
+	return err == nil
 }
 
 func decodeObject(data []byte, target any) bool {
