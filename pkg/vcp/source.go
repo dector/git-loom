@@ -1,5 +1,7 @@
 package vcp
 
+import "net/http"
+
 // Source configures which version control system to open.
 type Source interface {
 	isSource()
@@ -40,3 +42,15 @@ type GitOperations struct {
 	Pull      bool
 	AutoFetch bool
 }
+
+// Remote opens a worktree via a Strand RPC endpoint. The SDK starts read-only
+// and enables writes after asynchronous capability discovery.
+type Remote struct {
+	Endpoint   string
+	Worktree   string
+	HTTPClient *http.Client // Optional; lets the embedding app provide auth and transport.
+	ReadOnly   bool         // Keep all writes disabled, even if the host offers them.
+	AutoFetch  bool         // Opt in to automatic fetch if the host permits it.
+}
+
+func (Remote) isGitBackend() {}

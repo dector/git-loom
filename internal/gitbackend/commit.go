@@ -21,7 +21,13 @@ type localCommitter struct {
 	repo *git.Repository
 }
 
-func (c localCommitter) Files(ctx context.Context) ([]repository.CommitFile, error) {
+func (c localCommitter) Preview(ctx context.Context) repository.CommitPreview {
+	files, filesErr := c.files(ctx)
+	hooks, hooksErr := c.hookCount()
+	return repository.CommitPreview{Files: files, FilesErr: filesErr, Hooks: hooks, HooksErr: hooksErr}
+}
+
+func (c localCommitter) files(ctx context.Context) ([]repository.CommitFile, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

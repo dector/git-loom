@@ -81,9 +81,12 @@ func openLocalRepo(ctx context.Context, directory string, operations vcp.GitOper
 		}
 	}
 	if operations.Stage {
-		snapshot.StageFiles = func(paths []string, stage bool) (map[string]bool, error) {
-			return stageFiles(r, paths, stage)
+		changeStage := func(stage bool) repository.Stager {
+			return func(_ context.Context, paths []string) (map[string]bool, error) {
+				return stageFiles(r, paths, stage)
+			}
 		}
+		snapshot.StageFiles, snapshot.UnstageFiles = changeStage(true), changeStage(false)
 	}
 	if operations.AutoFetch {
 		snapshot.FetchUpstream = func(ctx context.Context) repository.UpstreamResult {

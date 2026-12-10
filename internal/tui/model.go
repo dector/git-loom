@@ -25,6 +25,8 @@ type Model struct {
 	width, height                    int
 	repository, revision             string
 	openRepo                         repository.Opener
+	readInfo                         func(context.Context) (repository.Info, error)
+	discoverWrites                   func(context.Context) (repository.WriteActions, error)
 	readUpstream, fetchUpstream      repository.UpstreamCheck
 	upstreamChecking                 bool
 	ahead, behind                    int
@@ -39,7 +41,7 @@ type Model struct {
 	history                          history.Reader
 	historyGeneration                uint64
 	fileReader                       vcp.FileReader
-	stageFiles                       repository.Stager
+	stageFiles, unstageFiles         repository.Stager
 	entries                          []logEntry
 	selected, offset                 int
 	pendingG                         [3]bool
@@ -125,21 +127,26 @@ func New(parent context.Context, openRepo repository.Opener) (Model, error) {
 		return Model{}, err
 	}
 	ctx, cancel := context.WithCancel(viewCtx)
-	return Model{
+	directory := repo.Directory
+	if repo.ReadInfo == nil {
+		directory = compactPath(directory)
+	}
+	m := Model{
 		renderCache: &renderCache{},
 		viewContext: viewCtx, cancelView: cancelView,
 		workingContext: ctx, cancelWorking: cancel,
-		repository: cleanText(compactPath(repo.Directory)), revision: cleanText(repo.Revision),
+		repository: cleanText(directory), revision: cleanText(repo.Revision),
 		openRepo: openRepo, fileReader: repo.Files,
-		pushBranch: repo.PushBranch, pullBranch: repo.PullBranch,
+		readInfo: repo.ReadInfo, discoverWrites: repo.DiscoverWrites,
 		history: repo.History, loading: true, softWrap: true,
-		stageFiles: repo.StageFiles, committer: repo.Committer, stasher: repo.StashFiles,
-		readUpstream: repo.ReadUpstream, fetchUpstream: repo.FetchUpstream,
+		readUpstream:     repo.ReadUpstream,
 		upstreamChecking: repo.ReadUpstream != nil || repo.FetchUpstream != nil,
 		upstreamLoading:  repo.FetchUpstream != nil,
 		entries:          []logEntry{{subject: "· Uncommitted changes"}},
 		filesLoading:     true,
-	}, nil
+	}
+	m.applyWriteActions(repo.WriteActions)
+	return m, nil
 }
 
 func (m Model) Init() tea.Cmd {
@@ -150,7 +157,7 @@ func (m Model) Init() tea.Cmd {
 	if m.upstreamLoading {
 		spinner = spinnerTick(m.spinnerGeneration)
 	}
-	return tea.Batch(m.loadBatch(), m.loadWorking(), m.checkUpstream(), spinner)
+	return tea.Batch(m.loadBatch(), m.loadWorking(), m.checkUpstream(), m.loadInfo(), m.loadWriteActions(), spinner)
 }
 
 func (m *Model) loadFiles() tea.Cmd {
@@ -286,6 +293,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Failed pulls can still change the working tree (for example, conflicts).
 		commands = append(commands, m.refreshRepository())
 		commands = append(commands, m.startUpstreamCheck())
+	case repositoryInfoMsg:
+		if msg.requestID == m.refreshRequestID {
+			m.applyInfo(msg.info)
+		}
+	case writeActionsMsg:
+		if msg.err != nil {
+			commands = append(commands, m.recordOperation(operationRecord{
+				started: msg.started, action: "discover remote capabilities", err: msg.err,
+			}))
+			break
+		}
+		m.applyWriteActions(msg.actions)
+		if m.fetchUpstream != nil {
+			commands = append(commands, m.startUpstreamCheck())
+		}
 	case upstreamMsg:
 		m.upstreamChecking, m.upstreamLoading = false, false
 		for _, record := range msg.Operations {
@@ -296,6 +318,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.ahead, m.behind = msg.Ahead, msg.Behind
 		if msg.afterFetch {
 			commands = append(commands, m.refreshRepository())
+		} else if m.fetchUpstream != nil {
+			// Capability discovery may have finished during the initial cached read.
+			commands = append(commands, m.startUpstreamCheck())
 		}
 	case repositoryRefreshMsg:
 		if msg.requestID != m.refreshRequestID {
@@ -321,22 +346,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.history.Close()
 		m.history = msg.repository.History
 		m.historyGeneration++
-		m.stasher = msg.repository.StashFiles
-		if m.stasher == nil && (m.stashOpen || len(m.markedPaths) > 0) {
-			m.closeStash()
-			m.markedPaths = nil
-			m.fileRowsDirty = true
-		}
 		m.fileReader = msg.repository.Files
-		m.stageFiles = msg.repository.StageFiles
-		m.committer = msg.repository.Committer
-		if m.committer == nil {
-			m.commitOpen = false
+		m.readUpstream = msg.repository.ReadUpstream
+		// Discovered actions belong to the view, not a particular snapshot.
+		if m.discoverWrites == nil {
+			m.applyWriteActions(msg.repository.WriteActions)
 		}
-		m.readUpstream, m.fetchUpstream = msg.repository.ReadUpstream, msg.repository.FetchUpstream
-		m.pushBranch, m.pullBranch = msg.repository.PushBranch, msg.repository.PullBranch
-		m.repository = cleanText(compactPath(msg.repository.Directory))
-		m.revision = cleanText(msg.repository.Revision)
+		if msg.repository.ReadInfo == nil {
+			m.repository = cleanText(compactPath(msg.repository.Directory))
+			m.revision = cleanText(msg.repository.Revision)
+		} else if msg.info != nil {
+			m.applyInfo(*msg.info)
+		}
 		m.replaceEntries(msg.batch.entries, msg.working)
 		workingSnapshot = &msg.working
 		m.loading, m.done, m.loadErr = false, msg.batch.done, msg.batch.err
@@ -420,7 +441,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		var closeRequested bool
 		inPrefix := m.prefix != ""
-		stageKey := m.stageFiles != nil && !inPrefix && !m.helpOpen && !m.operationsOpen && m.focus == focusFiles && (msg.String() == " " || msg.String() == "space")
+		stageKey := (m.stageFiles != nil || m.unstageFiles != nil) && !inPrefix && !m.helpOpen && !m.operationsOpen && m.focus == focusFiles && (msg.String() == " " || msg.String() == "space")
 		refreshFiles, closeRequested = m.handleKey(msg.String())
 		if stageKey {
 			commands = append(commands, m.toggleStaging())

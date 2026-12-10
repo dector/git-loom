@@ -29,8 +29,9 @@ func (m *Model) loadCommitFiles() tea.Cmd {
 		}
 		defer networkMu.Unlock()
 		result := commitFilesMsg{requestID: id}
-		result.files, result.err = committer.Files(ctx)
-		result.hooks, result.hookErr = committer.HookCount()
+		preview := committer.Preview(ctx)
+		result.files, result.err = preview.Files, preview.FilesErr
+		result.hooks, result.hookErr = preview.Hooks, preview.HooksErr
 		if ctx.Err() != nil {
 			return nil
 		}

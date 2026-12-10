@@ -30,7 +30,7 @@ func (m *Model) recordOperation(record operationRecord) tea.Cmd {
 		return nil
 	}
 	m.operationErrorUnread = !m.operationsOpen
-	m.operationError = record.action + ": " + cleanText(record.err.Error())
+	m.operationError = cleanText(record.action) + ": " + cleanText(record.err.Error())
 	if record.output != "" {
 		m.operationError += " · " + cleanText(record.output)
 	}

@@ -12,16 +12,27 @@ import (
 type Opener func(context.Context) (Snapshot, error)
 
 type Snapshot struct {
-	Directory     string
-	Revision      string
-	History       history.Reader
-	Files         vcp.FileReader
+	Directory string
+	Revision  string
+	History   history.Reader
+	Files     vcp.FileReader
+	WriteActions
+	ReadUpstream   UpstreamCheck                               // Optional. Uses cached refs only.
+	ReadInfo       func(context.Context) (Info, error)         // Optional async worktree metadata.
+	DiscoverWrites func(context.Context) (WriteActions, error) // Optional startup capability discovery.
+}
+
+type Info struct {
+	Name, Revision string
+}
+
+type WriteActions struct {
 	PushBranch    BranchSync    // Optional.
 	PullBranch    BranchSync    // Optional.
 	StashFiles    Stasher       // Optional.
 	Committer     Committer     // Optional.
 	StageFiles    Stager        // Optional.
-	ReadUpstream  UpstreamCheck // Optional. Uses cached refs only.
+	UnstageFiles  Stager        // Optional.
 	FetchUpstream UpstreamCheck // Optional. Fetches before reading status.
 }
 
@@ -36,15 +47,21 @@ type Stasher func(ctx context.Context, paths []string, message string) (output s
 // Stager stages or unstages repository-relative paths. It returns the new
 // staged flags for the worktree, even on a partial failure if available.
 // A nil map means the flags could not be read; omitted paths are not staged.
-type Stager func(paths []string, stage bool) (staged map[string]bool, err error)
+type Stager func(ctx context.Context, paths []string) (staged map[string]bool, err error)
 
 // Committer provides commit status, creation, and draft storage.
 type Committer interface {
-	Files(context.Context) ([]CommitFile, error)
-	HookCount() (int, error)
+	Preview(context.Context) CommitPreview
 	Commit(ctx context.Context, text string, all bool) (hash, output string, err error)
 	ReadDraft() (string, error)
 	SaveDraft(text string) error // An empty draft is removed.
+}
+
+type CommitPreview struct {
+	Files    []CommitFile
+	FilesErr error
+	Hooks    int
+	HooksErr error
 }
 
 type CommitFile struct {

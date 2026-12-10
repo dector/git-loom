@@ -18,7 +18,7 @@ type stagingMsg struct {
 }
 
 func (m *Model) toggleStaging() tea.Cmd {
-	if m.stageFiles == nil || m.gitRunning || m.filesLoading || m.filesErr != nil || m.filesRevision != "" || len(m.entries) == 0 || m.entries[m.selected].fullHash != "" || m.fileSelected < 0 || m.fileSelected >= len(m.fileRows) {
+	if m.gitRunning || m.filesLoading || m.filesErr != nil || m.filesRevision != "" || len(m.entries) == 0 || m.entries[m.selected].fullHash != "" || m.fileSelected < 0 || m.fileSelected >= len(m.fileRows) {
 		return nil
 	}
 	row := m.fileRows[m.fileSelected]
@@ -31,18 +31,21 @@ func (m *Model) toggleStaging() tea.Cmd {
 	if len(paths) == 0 {
 		return nil
 	}
-	action := "stage"
+	action, run := "stage", m.stageFiles
 	if row.staged {
-		action = "unstage"
+		action, run = "unstage", m.unstageFiles
 	}
-	stageFiles, requestID := m.stageFiles, m.filesRequestID
+	if run == nil {
+		return nil
+	}
+	requestID, ctx := m.filesRequestID, m.viewContext
 	m.gitRunning = true
 	m.gitAction = action
 	return func() tea.Msg {
 		networkMu.Lock()
 		defer networkMu.Unlock()
 		started := time.Now()
-		staged, err := stageFiles(paths, !row.staged)
+		staged, err := run(ctx, paths)
 		return stagingMsg{started: started, action: action, requestID: requestID, staged: staged, err: err}
 	}
 }

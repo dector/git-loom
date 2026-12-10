@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/dector/git-loom/internal/gitbackend"
+	"github.com/dector/git-loom/internal/remotebackend"
 	"github.com/dector/git-loom/internal/tui"
 	"github.com/dector/git-loom/pkg/vcp"
 )
@@ -40,6 +41,16 @@ func NewWithContext(ctx context.Context, source vcp.Source) (tea.Model, error) {
 				}
 			}
 			openRepo, err := gitbackend.LocalOpener(backend.Path, operations)
+			if err != nil {
+				return nil, err
+			}
+			model, err := tui.New(ctx, openRepo)
+			if err != nil {
+				return nil, err
+			}
+			return model, nil
+		case vcp.Remote:
+			openRepo, err := remotebackend.Opener(backend)
 			if err != nil {
 				return nil, err
 			}

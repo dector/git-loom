@@ -140,7 +140,7 @@ func (c *renderCache) detailPanel(width, height int, m Model) renderedPanel {
 
 func (c *renderCache) helpPanel(width, height int, m Model) renderedPanel {
 	actions := helpActions{
-		stage: m.stageFiles != nil, commit: m.committer != nil, stash: m.stasher != nil,
+		stage: m.stageFiles != nil || m.unstageFiles != nil, commit: m.committer != nil, stash: m.stasher != nil,
 		fetch: m.fetchUpstream != nil, push: m.pushBranch != nil, pull: m.pullBranch != nil,
 	}
 	return c.help.get(helpPanelKey{sizeKey{width, height}, m.focus, actions}, func() string {

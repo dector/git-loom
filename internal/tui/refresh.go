@@ -11,6 +11,7 @@ import (
 type repositoryRefreshMsg struct {
 	requestID  uint64
 	repository repository.Snapshot
+	info       *repository.Info
 	batch      batchMsg
 	working    filesMsg
 	err        error
@@ -41,6 +42,11 @@ func (m *Model) refreshRepository() tea.Cmd {
 		}
 		repo.History = bindHistory(viewCtx, repo.History)
 		result := repositoryRefreshMsg{requestID: requestID, repository: repo}
+		if repo.ReadInfo != nil {
+			if info, err := repo.ReadInfo(ctx); err == nil {
+				result.info = &info
+			}
+		}
 		result.working = readFiles(ctx, repo.Files, "")
 		for len(result.batch.entries) < count && ctx.Err() == nil {
 			batch := readHistoryBatch(ctx, repo.History)

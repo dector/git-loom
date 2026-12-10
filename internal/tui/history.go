@@ -64,7 +64,7 @@ func readHistoryBatch(ctx context.Context, reader history.Reader) batchMsg {
 		batch.entries = append(batch.entries, logEntry{
 			hash: commit.ID[:min(6, len(commit.ID))], fullHash: commit.ID,
 			refs: refs, subject: cleanText(subject), message: cleanMessage(commit.Message), when: commit.When,
-			graph: commit.Graph, links: commit.Links,
+			graph: cleanText(commit.Graph), links: cleanText(commit.Links),
 			isHead: commit.IsHead, localOnly: commit.LocalOnly, isBranchTip: commit.IsBranchTip,
 		})
 	}

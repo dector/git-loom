@@ -22,7 +22,7 @@ type commitHooks struct {
 	root, gitdir string
 }
 
-func (c localCommitter) HookCount() (int, error) {
+func (c localCommitter) hookCount() (int, error) {
 	worktree, err := c.repo.Worktree()
 	if err != nil {
 		return 0, err
