@@ -28,7 +28,18 @@ func NewWithContext(ctx context.Context, source vcp.Source) (tea.Model, error) {
 	case vcp.Git:
 		switch backend := source.Backend.(type) {
 		case vcp.Local:
-			openRepo, err := gitbackend.LocalOpener(backend.Path, backend.ReadOnly)
+			operations := vcp.GitOperations{}
+			if !backend.ReadOnly {
+				if backend.Operations == nil {
+					operations = vcp.GitOperations{
+						Stage: true, Commit: true, Stash: true,
+						Push: true, Pull: true, AutoFetch: true,
+					}
+				} else {
+					operations = *backend.Operations
+				}
+			}
+			openRepo, err := gitbackend.LocalOpener(backend.Path, operations)
 			if err != nil {
 				return nil, err
 			}

@@ -10,10 +10,11 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 
 	"github.com/dector/git-loom/internal/repository"
+	"github.com/dector/git-loom/pkg/vcp"
 )
 
 // LocalOpener resolves the directory once so refresh always reopens the same path.
-func LocalOpener(path string, readOnly bool) (repository.Opener, error) {
+func LocalOpener(path string, operations vcp.GitOperations) (repository.Opener, error) {
 	if path == "" {
 		return nil, errors.New("local Git repository path is empty")
 	}
@@ -22,11 +23,11 @@ func LocalOpener(path string, readOnly bool) (repository.Opener, error) {
 		return nil, fmt.Errorf("resolve Git repository path: %w", err)
 	}
 	return func(ctx context.Context) (repository.Snapshot, error) {
-		return openLocalRepo(ctx, directory, readOnly)
+		return openLocalRepo(ctx, directory, operations)
 	}, nil
 }
 
-func openLocalRepo(ctx context.Context, directory string, readOnly bool) (repository.Snapshot, error) {
+func openLocalRepo(ctx context.Context, directory string, operations vcp.GitOperations) (repository.Snapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return repository.Snapshot{}, err
 	}
@@ -61,25 +62,33 @@ func openLocalRepo(ctx context.Context, directory string, readOnly bool) (reposi
 			return checkUpstream(ctx, directory, false)
 		},
 	}
-	if readOnly {
-		return snapshot, nil
+	if operations.Commit {
+		snapshot.Committer = localCommitter{repo: r}
 	}
-
-	snapshot.Committer = localCommitter{repo: r}
-	snapshot.PushBranch = branchSync(directory, pushCurrentBranch)
-	snapshot.PullBranch = branchSync(directory, pullCurrentBranch)
-	snapshot.StashFiles = func(ctx context.Context, paths []string, message string) (string, error) {
-		worktree, err := r.Worktree()
-		if err != nil {
-			return "", err
+	if operations.Push {
+		snapshot.PushBranch = branchSync(directory, pushCurrentBranch)
+	}
+	if operations.Pull {
+		snapshot.PullBranch = branchSync(directory, pullCurrentBranch)
+	}
+	if operations.Stash {
+		snapshot.StashFiles = func(ctx context.Context, paths []string, message string) (string, error) {
+			worktree, err := r.Worktree()
+			if err != nil {
+				return "", err
+			}
+			return stashPaths(ctx, worktree.Filesystem.Root(), paths, message)
 		}
-		return stashPaths(ctx, worktree.Filesystem.Root(), paths, message)
 	}
-	snapshot.StageFiles = func(paths []string, stage bool) (map[string]bool, error) {
-		return stageFiles(r, paths, stage)
+	if operations.Stage {
+		snapshot.StageFiles = func(paths []string, stage bool) (map[string]bool, error) {
+			return stageFiles(r, paths, stage)
+		}
 	}
-	snapshot.FetchUpstream = func(ctx context.Context) repository.UpstreamResult {
-		return checkUpstream(ctx, directory, true)
+	if operations.AutoFetch {
+		snapshot.FetchUpstream = func(ctx context.Context) repository.UpstreamResult {
+			return checkUpstream(ctx, directory, true)
+		}
 	}
 	return snapshot, nil
 }
