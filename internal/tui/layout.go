@@ -191,13 +191,11 @@ func commitPanelAt(width, height int, m Model, now time.Time) string {
 	border := panelOutline(m.focus == focusLog)
 	innerWidth, innerHeight := max(0, width-2), max(0, height-2)
 	var rows []string
-	selectionBackground := lipgloss.Color("#303030")
-	line := func(text string, selected bool) string {
-		style := lipgloss.NewStyle().Background(background)
-		if selected {
-			style = style.Background(selectionBackground)
-		}
-		return style.Width(innerWidth).MaxWidth(innerWidth).Height(1).MaxHeight(1).Render(text)
+	line := func(text string) string { return renderLogLine(innerWidth, text, background) }
+	var cache *commitRowCache
+	if m.renderCache != nil && innerWidth > 0 && innerHeight > 0 {
+		cache = &m.renderCache.commitRows
+		cache.prepare(snapshotKey(m.entries), innerWidth)
 	}
 	if innerWidth > 0 && innerHeight > 0 {
 		if len(m.entries) == 0 {
@@ -207,7 +205,7 @@ func commitPanelAt(width, height int, m Model, now time.Time) string {
 			} else if m.loadErr != nil {
 				message = "Unable to load commits"
 			}
-			rows = append(rows, line(lipgloss.NewStyle().Foreground(lipgloss.Color("#87929A")).Background(background).Render(message), false))
+			rows = append(rows, line(lipgloss.NewStyle().Foreground(lipgloss.Color("#87929A")).Background(background).Render(message)))
 		}
 		nextEntry := m.offset
 		for i := m.offset; i < len(m.entries) && len(rows) < innerHeight; i++ {
@@ -215,99 +213,24 @@ func commitPanelAt(width, height int, m Model, now time.Time) string {
 			if innerHeight > 1 && len(rows)+entry.logRows() > innerHeight {
 				break
 			}
-			rowBackground := background
-			if i == m.selected {
-				rowBackground = selectionBackground
-			}
-			span := func(text, color string) string {
-				style := ansi.NewStyle().ForegroundColor(lipgloss.Color(color))
-				if i == m.selected {
-					style = style.Bold()
-				}
-				// Reset only field attributes, not the row's background.
-				reset := ansi.NewStyle().Normal().DefaultForegroundColor()
-				return style.String() + text + reset.String()
-			}
-			node := "○"
-			if entry.isHead {
-				node = "●"
-			} else if entry.isBranchTip {
-				node = "◉"
-			}
-			nodeColor := "#38BDF8"
-			hashColor := "#FFC176"
-			subjectColor := "#B0B0B0"
-			ageColor := "#87929A"
-			if entry.localOnly {
-				nodeColor = "#7896AD"
-				hashColor = "#B39A78"
-				subjectColor = "#909090"
-				ageColor = "#707B83"
-				if entry.isHead {
-					node = "⊙"
-				} else if !entry.isBranchTip {
-					node = "◌"
-				}
-			}
-			graph := ""
-			for _, cell := range entry.graph {
-				switch cell {
-				case '*':
-					graph += span(node, nodeColor)
-				case '|':
-					graph += span("│", "#38BDF8")
-				default:
-					graph += span(string(cell), "#38BDF8")
-				}
-			}
-			text := ""
-			if entry.fullHash != "" {
-				text = graph + " " + span(entry.hash, hashColor)
-			}
-			refText := ""
-			for _, ref := range entry.refs {
-				if ref == "HEAD" && !showHeadTag {
-					continue
-				}
-				chip := ansi.NewStyle().ForegroundColor(background).BackgroundColor(lipgloss.Color(nodeColor))
-				if i == m.selected {
-					chip = chip.Bold()
-				}
-				restore := ansi.NewStyle().Normal().DefaultForegroundColor().BackgroundColor(rowBackground)
-				refText += span("▐", nodeColor) + chip.String() + ref + restore.String() + span("▌", nodeColor)
-			}
-			if entry.fullHash == "" {
-				workingColor := "#B39A78"
-				if m.workingClean {
-					workingColor = "#87929A"
-				}
-				text = span(entry.subject, workingColor)
-				if m.workingClean {
-					text = withRowSuffix(text, span("none", "#87929A"), innerWidth)
-				} else {
-					text = withFileStats(text, m.workingStats,
-						statsColumns([]fileChange{{stats: m.workingStats}}), innerWidth, i == m.selected)
-				}
-			} else {
-				text += " " + span(entry.subject, subjectColor)
-			}
-			// Truncate ANSI-styled content without losing field colors or
-			// letting the subject displace the right-aligned timestamp.
-			age := relativeTime(now, entry.when)
+			selected := i == m.selected
+			age := ""
 			if innerWidth >= 24 && entry.fullHash != "" {
-				textWidth := max(1, innerWidth-lipgloss.Width(age)-1)
-				text = ansi.Truncate(text, textWidth, "…")
-				text += strings.Repeat(" ", max(1, innerWidth-lipgloss.Width(text)-lipgloss.Width(age))) + span(age, ageColor)
+				age = relativeTime(now, entry.when)
 			}
-			rows = append(rows, line(ansi.Truncate(text, innerWidth, "…"), i == m.selected))
-			if entry.logRows() == 2 && len(rows) < innerHeight {
-				// Keep the hook beneath this commit's node, including nested lanes.
-				indent := 0
-				if nodeIndex := strings.Index(entry.graph, "*"); nodeIndex >= 0 {
-					indent = lipgloss.Width(entry.graph[:nodeIndex])
-				}
-				labels := strings.Repeat(" ", indent) + span("╰─", nodeColor) + refText
-				rows = append(rows, line(ansi.Truncate(labels, innerWidth, "…"), i == m.selected))
+			render := func() [2]string {
+				return renderCommitRows(entry, innerWidth, selected, age, m.workingClean, m.workingStats)
+			}
+			var rendered [2]string
+			if cache != nil && entry.fullHash != "" {
+				rendered = cache.get(commitRowKey{i, selected}, age, render)
+			} else {
+				// The working row depends on live stats, not immutable history.
+				rendered = render()
+			}
+			rows = append(rows, rendered[0])
+			if rendered[1] != "" && len(rows) < innerHeight {
+				rows = append(rows, rendered[1])
 			}
 			nextEntry = i + 1
 		}
@@ -315,7 +238,7 @@ func commitPanelAt(width, height int, m Model, now time.Time) string {
 			label := ansi.Truncate("--- end ---", innerWidth, "")
 			label = strings.Repeat(" ", max(0, (innerWidth-lipgloss.Width(label))/2)) + label
 			muted := ansi.NewStyle().ForegroundColor(lipgloss.Color("#606060"))
-			rows = append(rows, line(muted.String()+label+ansi.NewStyle().DefaultForegroundColor().String(), false))
+			rows = append(rows, line(muted.String()+label+ansi.NewStyle().DefaultForegroundColor().String()))
 		}
 	}
 	panel := renderPanelFrame(width, height, rows, m.focus == focusLog)
@@ -330,6 +253,107 @@ func commitPanelAt(width, height int, m Model, now time.Time) string {
 		Render(edge.TopLeft + title + strings.Repeat(edge.Top, innerWidth-lipgloss.Width(title)) + edge.TopRight)
 	_, body, _ := strings.Cut(panel, "\n")
 	return top + "\n" + body
+}
+
+func renderLogLine(width int, text string, bg color.Color) string {
+	return lipgloss.NewStyle().Background(bg).Width(width).MaxWidth(width).Height(1).MaxHeight(1).Render(text)
+}
+
+func renderCommitRows(entry logEntry, innerWidth int, selected bool, age string, workingClean bool, workingStats fileStats) (rows [2]string) {
+	rowBackground := background
+	if selected {
+		rowBackground = lipgloss.Color("#303030")
+	}
+	span := func(text, color string) string {
+		style := ansi.NewStyle().ForegroundColor(lipgloss.Color(color))
+		if selected {
+			style = style.Bold()
+		}
+		// Reset only field attributes, not the row's background.
+		reset := ansi.NewStyle().Normal().DefaultForegroundColor()
+		return style.String() + text + reset.String()
+	}
+	node := "○"
+	if entry.isHead {
+		node = "●"
+	} else if entry.isBranchTip {
+		node = "◉"
+	}
+	nodeColor := "#38BDF8"
+	hashColor := "#FFC176"
+	subjectColor := "#B0B0B0"
+	ageColor := "#87929A"
+	if entry.localOnly {
+		nodeColor = "#7896AD"
+		hashColor = "#B39A78"
+		subjectColor = "#909090"
+		ageColor = "#707B83"
+		if entry.isHead {
+			node = "⊙"
+		} else if !entry.isBranchTip {
+			node = "◌"
+		}
+	}
+	graph := ""
+	for _, cell := range entry.graph {
+		switch cell {
+		case '*':
+			graph += span(node, nodeColor)
+		case '|':
+			graph += span("│", "#38BDF8")
+		default:
+			graph += span(string(cell), "#38BDF8")
+		}
+	}
+	text := ""
+	if entry.fullHash != "" {
+		text = graph + " " + span(entry.hash, hashColor)
+	}
+	refText := ""
+	for _, ref := range entry.refs {
+		if ref == "HEAD" && !showHeadTag {
+			continue
+		}
+		chip := ansi.NewStyle().ForegroundColor(background).BackgroundColor(lipgloss.Color(nodeColor))
+		if selected {
+			chip = chip.Bold()
+		}
+		restore := ansi.NewStyle().Normal().DefaultForegroundColor().BackgroundColor(rowBackground)
+		refText += span("▐", nodeColor) + chip.String() + ref + restore.String() + span("▌", nodeColor)
+	}
+	if entry.fullHash == "" {
+		workingColor := "#B39A78"
+		if workingClean {
+			workingColor = "#87929A"
+		}
+		text = span(entry.subject, workingColor)
+		if workingClean {
+			text = withRowSuffix(text, span("none", "#87929A"), innerWidth)
+		} else {
+			text = withFileStats(text, workingStats,
+				statsColumns([]fileChange{{stats: workingStats}}), innerWidth, selected)
+		}
+	} else {
+		text += " " + span(entry.subject, subjectColor)
+	}
+	// Truncate ANSI-styled content without losing field colors or
+	// letting the subject displace the right-aligned timestamp.
+	if age != "" {
+		textWidth := max(1, innerWidth-lipgloss.Width(age)-1)
+		text = ansi.Truncate(text, textWidth, "…")
+		text += strings.Repeat(" ", max(1, innerWidth-lipgloss.Width(text)-lipgloss.Width(age))) + span(age, ageColor)
+	}
+	rows[0] = renderLogLine(innerWidth, ansi.Truncate(text, innerWidth, "…"), rowBackground)
+	if entry.logRows() == 2 {
+		// Keep the hook beneath this commit's node, including nested lanes.
+		indent := 0
+		if nodeIndex := strings.Index(entry.graph, "*"); nodeIndex >= 0 {
+			indent = lipgloss.Width(entry.graph[:nodeIndex])
+		}
+		labels := strings.Repeat(" ", indent) + span("╰─", nodeColor) + refText
+		rows[1] = renderLogLine(innerWidth, ansi.Truncate(labels, innerWidth, "…"), rowBackground)
+	}
+	return rows
 }
 
 // renderPanelFrame assembles final-width, single-line rows without measuring or

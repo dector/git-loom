@@ -89,17 +89,59 @@ type layoutKey struct {
 	top, bottom, log, files, right string
 	focusMode                      bool
 }
+
+// Keep two row variants per slot (selected and unselected). A long scroll
+// replaces distant rows instead of retaining strings for the entire history.
+const commitRowSlots = 512
+
+type commitRowKey struct {
+	index    int
+	selected bool
+}
+
+type cachedCommitRows struct {
+	index int
+	age   string
+	rows  [2]string
+}
+
+type commitRowCache struct {
+	entries sliceKey[logEntry]
+	width   int
+	rows    map[commitRowKey]cachedCommitRows
+}
+
+func (c *commitRowCache) prepare(entries sliceKey[logEntry], width int) {
+	if c.entries != entries || c.width != width {
+		*c = commitRowCache{entries: entries, width: width}
+	}
+}
+
+func (c *commitRowCache) get(key commitRowKey, age string, render func() [2]string) [2]string {
+	slot := commitRowKey{key.index % commitRowSlots, key.selected}
+	if cached, ok := c.rows[slot]; ok && cached.index == key.index && cached.age == age {
+		return cached.rows
+	}
+	rows := render()
+	if c.rows == nil {
+		c.rows = make(map[commitRowKey]cachedCommitRows)
+	}
+	c.rows[slot] = cachedCommitRows{key.index, age, rows}
+	return rows
+}
+
 type renderCache struct {
-	top       panelCache[topBarKey]
-	bottom    panelCache[bottomBarKey]
-	log       panelCache[logPanelKey]
-	files     panelCache[filesPanelKey]
-	details   panelCache[detailsPanelKey]
-	help      panelCache[helpPanelKey]
-	small     panelCache[sizeKey]
-	assembled panelCache[layoutKey]
-	dialog    dialogBackdrop
-	gap       string
+	top        panelCache[topBarKey]
+	bottom     panelCache[bottomBarKey]
+	log        panelCache[logPanelKey]
+	commitRows commitRowCache
+	files      panelCache[filesPanelKey]
+	details    panelCache[detailsPanelKey]
+	help       panelCache[helpPanelKey]
+	small      panelCache[sizeKey]
+	assembled  panelCache[layoutKey]
+	dialog     dialogBackdrop
+	gap        string
 }
 
 func renderError(err error) string {
