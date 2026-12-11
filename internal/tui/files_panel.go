@@ -293,16 +293,15 @@ func filesPanel(width, height int, m Model) string {
 			rendered = append(rendered, line(text, selected))
 		}
 	}
-	border := panelOutline(m.focus == focusFiles)
-	panel := lipgloss.NewStyle().Border(panelBorder(m.focus == focusFiles)).BorderForeground(border).
-		BorderBackground(background).Background(background).Width(width).Height(height).Render(strings.Join(rendered, "\n"))
-	edge := panelBorder(m.focus == focusFiles)
+	focused := m.focus == focusFiles
+	panel := renderPanelFrame(width, height, rendered, focused)
+	edge := panelBorder(focused)
 	titleText := "━╾ Files ╼"
-	if m.focus == focusFiles {
+	if focused {
 		titleText = "── Files ─"
 	}
 	title := ansi.Truncate(titleText, innerWidth, "")
-	top := lipgloss.NewStyle().Foreground(border).Background(background).
+	top := lipgloss.NewStyle().Foreground(panelOutline(focused)).Background(background).
 		Render(edge.TopLeft + title + strings.Repeat(edge.Top, innerWidth-lipgloss.Width(title)) + edge.TopRight)
 	_, body, _ := strings.Cut(panel, "\n")
 	return top + "\n" + body
