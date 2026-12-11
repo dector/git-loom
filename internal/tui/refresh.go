@@ -24,6 +24,7 @@ func (m *Model) refreshRepository() tea.Cmd {
 		m.fileDiffs.cancel()
 	}
 	m.cancelWorking()
+	m.working = nil
 	m.workingContext, m.cancelWorking = context.WithCancel(m.viewContext)
 	ctx, viewCtx := m.workingContext, m.viewContext
 	m.refreshRequestID++
@@ -47,7 +48,7 @@ func (m *Model) refreshRepository() tea.Cmd {
 				result.info = &info
 			}
 		}
-		result.working = readFiles(ctx, repo.Files, "")
+		result.working = readFileList(ctx, repo.Files, "")
 		for len(result.batch.entries) < count && ctx.Err() == nil {
 			batch := readHistoryBatch(ctx, repo.History)
 			result.batch.entries = append(result.batch.entries, batch.entries...)

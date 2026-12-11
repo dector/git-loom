@@ -16,9 +16,9 @@ type diffMsg struct {
 
 const fileDiffWorkers = 4
 
-// A processor belongs to one displayed file-list generation. Its entries are
+// A processor belongs to one file-list snapshot. Its entries are
 // fixed at construction, so concurrent stats/preview commands can share them.
-// Only that batch is retained; navigation and refresh replace the processor.
+// Navigation replaces commit processors; refresh replaces the working processor.
 // Keep the formatted result, not the source contents and diff chunks as well.
 type fileDiffProcessor struct {
 	ctx      context.Context

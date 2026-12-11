@@ -23,7 +23,6 @@ type filesMsg struct {
 	requestID uint64
 	revision  string
 	files     []fileChange
-	processor *fileDiffProcessor
 	err       error
 }
 
@@ -33,26 +32,12 @@ type fileStatsMsg struct {
 	stats     []fileStats
 }
 
-func readFiles(ctx context.Context, reader vcp.FileReader, revision string) filesMsg {
-	if err := ctx.Err(); err != nil {
-		return filesMsg{revision: revision, err: err}
+func filePaths(files []fileChange) []string {
+	paths := make([]string, len(files))
+	for i, file := range files {
+		paths[i] = file.path
 	}
-	result := readFileList(ctx, reader, revision)
-	if result.err == nil {
-		result.processor = newFileDiffProcessor(ctx, reader, revision, result.files)
-		paths := make([]string, len(result.files))
-		for i, file := range result.files {
-			paths[i] = file.path
-		}
-		stats := result.processor.processBatch(paths)
-		for i := range result.files {
-			result.files[i].stats = stats[i]
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		result.err = err
-	}
-	return result
+	return paths
 }
 
 func readFileList(ctx context.Context, repo vcp.FileReader, revision string) filesMsg {
@@ -78,4 +63,19 @@ func readFileList(ctx context.Context, repo vcp.FileReader, revision string) fil
 	}
 	sort.Slice(result.files, func(i, j int) bool { return result.files[i].path < result.files[j].path })
 	return result
+}
+
+func (m *Model) setFiles(msg filesMsg) {
+	m.files, m.filesErr, m.filesLoading = msg.files, msg.err, false
+	m.filesGeneration++
+	m.fileRowsDirty = true
+	m.diffRequested = true
+}
+
+func (m *Model) setFileStats(stats []fileStats) {
+	for i, stats := range stats {
+		m.files[i].stats = stats
+	}
+	m.filesGeneration++
+	m.fileRowsDirty = true
 }

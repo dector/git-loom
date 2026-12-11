@@ -90,6 +90,7 @@ type Model struct {
 	softWrap                         bool
 	loading, done                    bool
 	loadErr                          error
+	working                          *workingSnapshot
 	workingStats                     fileStats
 	workingClean                     bool
 	files                            []fileChange
@@ -178,10 +179,7 @@ func (m *Model) loadFiles() tea.Cmd {
 
 func (m Model) loadFileStats() tea.Cmd {
 	processor, revision, requestID := m.fileDiffs, m.filesRevision, m.filesRequestID
-	paths := make([]string, len(m.files))
-	for i, file := range m.files {
-		paths[i] = file.path
-	}
+	paths := filePaths(m.files)
 	return func() tea.Msg {
 		stats := processor.processBatch(paths)
 		if processor.ctx.Err() != nil {
@@ -210,7 +208,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.renderCache = &renderCache{}
 	}
 	refreshFiles := false
-	var workingSnapshot *filesMsg
 	wasBusy := m.upstreamLoading || m.gitRunning
 	var commands []tea.Cmd
 	switch msg := msg.(type) {
@@ -336,7 +333,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			commands = append(commands, m.loadWorking())
 			// A failed refresh keeps the displayed generation. Its previous
 			// processor was cancelled when the refresh started, so rearm it.
-			if m.fileDiffs != nil && m.fileDiffs.ctx.Err() != nil {
+			if m.fileDiffs != nil && m.filesRevision != "" && m.fileDiffs.ctx.Err() != nil {
 				m.fileDiffs = newFileDiffProcessor(m.viewContext, m.fileReader, m.filesRevision, m.files)
 				commands = append(commands, m.loadFileStats())
 				m.diffRequested = true
@@ -358,19 +355,24 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if msg.info != nil {
 			m.applyInfo(*msg.info)
 		}
-		m.replaceEntries(msg.batch.entries, msg.working)
-		workingSnapshot = &msg.working
+		m.replaceEntries(msg.batch.entries)
+		commands = append(commands, m.setWorkingFiles(msg.working))
 		m.loading, m.done, m.loadErr = false, msg.batch.done, msg.batch.err
 		refreshFiles = true
 	case workingMsg:
 		if msg.requestID == m.refreshRequestID {
-			entries := m.entries
-			if m.hasWorkingRow() {
-				entries = entries[1:]
+			commands = append(commands, m.setWorkingFiles(msg.filesMsg))
+			refreshFiles = m.selectedWorkingRow()
+		}
+	case workingStatsMsg:
+		if m.working != nil && msg.processor == m.working.processor {
+			for i, stats := range msg.stats {
+				m.working.files[i].stats = stats
 			}
-			m.replaceEntries(entries, msg.filesMsg)
-			workingSnapshot = &msg.filesMsg
-			refreshFiles = true
+			m.updateWorkingTotals()
+			if m.fileDiffs == msg.processor {
+				m.setFileStats(msg.stats)
+			}
 		}
 	case diffMsg:
 		if msg.requestID == m.diffRequestID {
@@ -378,33 +380,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case filesMsg:
 		if msg.requestID == m.filesRequestID && msg.revision == m.filesRevision {
-			m.files, m.filesErr, m.filesLoading = msg.files, msg.err, false
-			if msg.revision == "" && msg.err == nil {
-				m.pruneMarkedPaths()
-			}
-			m.filesGeneration++
-			m.fileRowsDirty = true
-			m.diffRequested = true
+			m.setFiles(msg)
 			if msg.err == nil {
-				m.fileDiffs = msg.processor
-				// A queued snapshot may outlive the refresh that cancelled it.
-				if m.fileDiffs == nil || m.fileDiffs.ctx.Err() != nil {
-					m.fileDiffs = newFileDiffProcessor(m.viewContext, m.fileReader, msg.revision, msg.files)
-					if len(msg.files) > 0 {
-						commands = append(commands, m.loadFileStats())
-					}
+				m.fileDiffs = newFileDiffProcessor(m.viewContext, m.fileReader, msg.revision, msg.files)
+				if len(msg.files) > 0 {
+					commands = append(commands, m.loadFileStats())
 				}
 			}
-		} else if msg.processor != nil && msg.processor != m.fileDiffs {
-			msg.processor.cancel()
 		}
 	case fileStatsMsg:
 		if msg.requestID == m.filesRequestID && msg.revision == m.filesRevision && len(msg.stats) == len(m.files) {
-			for i, stats := range msg.stats {
-				m.files[i].stats = stats
-			}
-			m.filesGeneration++
-			m.fileRowsDirty = true
+			m.setFileStats(msg.stats)
 		}
 	case batchMsg:
 		if msg.generation != m.historyGeneration {
@@ -439,10 +425,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				break
 			}
 		}
-		var closeRequested bool
 		inPrefix := m.prefix != ""
 		stageKey := (m.stageFiles != nil || m.unstageFiles != nil) && !inPrefix && !m.helpOpen && !m.operationsOpen && m.focus == focusFiles && (msg.String() == " " || msg.String() == "space")
-		refreshFiles, closeRequested = m.handleKey(msg.String())
+		closeRequested := m.handleKey(key)
 		if stageKey {
 			commands = append(commands, m.toggleStaging())
 		}
@@ -480,20 +465,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.filesRevision, m.filesLoading, m.filesErr = revision, true, nil
 			// Keep the previous list visible until its replacement arrives.
 			m.filesRequestID++
-			// A working snapshot can also be the displayed processor. Do not
-			// cancel it if this update is adopting that same snapshot again.
-			if m.fileDiffs != nil && (revision != "" || workingSnapshot == nil || m.fileDiffs != workingSnapshot.processor) {
+			// The working processor belongs to the repository snapshot, not
+			// the selection. Let its stats finish while browsing history.
+			if m.fileDiffs != nil && m.fileDiffs.revision != "" {
 				m.fileDiffs.cancel()
 			}
 			m.fileDiffs = nil
 			m.diffRequested = true
-			if revision == "" && workingSnapshot != nil {
-				// Reuse the working totals snapshot, including its processed diffs.
-				// The command owns its slice; later UI stats updates cannot race it.
-				result := *workingSnapshot
-				result.files = append([]fileChange(nil), result.files...)
-				result.requestID = m.filesRequestID
-				commands = append(commands, func() tea.Msg { return result })
+			if revision == "" {
+				m.showWorkingFiles()
 			} else {
 				commands = append(commands, m.loadFiles())
 			}

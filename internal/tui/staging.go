@@ -12,7 +12,7 @@ const stagedNameColor = "#8BAF92"
 type stagingMsg struct {
 	started   time.Time
 	action    string
-	requestID uint64
+	processor *fileDiffProcessor
 	staged    map[string]bool
 	err       error
 }
@@ -38,7 +38,7 @@ func (m *Model) toggleStaging() tea.Cmd {
 	if run == nil {
 		return nil
 	}
-	requestID, ctx := m.filesRequestID, m.viewContext
+	processor, ctx := m.fileDiffs, m.viewContext
 	m.gitRunning = true
 	m.gitAction = action
 	return func() tea.Msg {
@@ -46,16 +46,22 @@ func (m *Model) toggleStaging() tea.Cmd {
 		defer networkMu.Unlock()
 		started := time.Now()
 		staged, err := run(ctx, paths)
-		return stagingMsg{started: started, action: action, requestID: requestID, staged: staged, err: err}
+		return stagingMsg{started: started, action: action, processor: processor, staged: staged, err: err}
 	}
 }
 
 func (m *Model) applyStagingStatus(msg stagingMsg) {
-	if msg.staged == nil || msg.requestID != m.filesRequestID || m.filesRevision != "" {
+	if msg.staged == nil || m.working == nil || msg.processor != m.working.processor {
 		return
 	}
-	for i := range m.files {
-		m.files[i].staged = msg.staged[m.files[i].path]
+	for i, file := range m.working.files {
+		m.working.files[i].staged = msg.staged[file.path]
+	}
+	if m.fileDiffs != msg.processor {
+		return
+	}
+	for i, file := range m.files {
+		m.files[i].staged = msg.staged[file.path]
 	}
 	m.filesGeneration++
 	m.fileRowsDirty = true

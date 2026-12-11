@@ -1,9 +1,9 @@
 package tui
 
 // Global shortcuts are resolved before modal and panel-local input.
-func (m *Model) handleKey(key string) (refreshFiles, quit bool) {
+func (m *Model) handleKey(key string) bool {
 	if key == "ctrl+q" {
-		return false, true
+		return true
 	}
 	if m.prefix != "" {
 		prefix := m.prefix
@@ -25,46 +25,46 @@ func (m *Model) handleKey(key string) (refreshFiles, quit bool) {
 		case prefix == ",g" && m.pullBranch != nil && key == "p":
 			m.gitRequested = "pull"
 		}
-		return false, false
+		return false
 	}
 	if key == "," {
 		m.prefix = ","
 		m.pendingG = [3]bool{}
-		return false, false
+		return false
 	}
 	switch key {
 	case "ctrl+r":
 		m.pendingG = [3]bool{}
-		return true, false
+		return false
 	case "W", "shift+w", "shift+W":
 		m.softWrap = !m.softWrap
 		m.pendingG = [3]bool{}
-		return false, false
+		return false
 	case "?":
 		m.operationsOpen = false
 		m.helpOpen = !m.helpOpen
 		m.pendingG = [3]bool{}
-		return false, false
+		return false
 	}
 	if m.operationsOpen {
 		m.handleOperationsKey(key)
-		return false, false
+		return false
 	}
 	if m.helpOpen {
 		if key == "esc" {
 			m.helpOpen = false
 		}
-		return false, false
+		return false
 	}
 	switch m.focus {
 	case focusLog:
-		return m.handleLogKey(key), false
+		m.handleLogKey(key)
 	case focusFiles:
 		m.handleFilesKey(key)
 	case focusDetails:
 		m.handleDetailsKey(key)
 	}
-	return false, false
+	return false
 }
 
 func (m *Model) setFocus(focus panelFocus) {
@@ -101,7 +101,7 @@ func (m *Model) navigation(key string) (delta int, first bool) {
 	return 0, false
 }
 
-func (m *Model) handleLogKey(key string) bool {
+func (m *Model) handleLogKey(key string) {
 	delta, first := m.navigation(key)
 	m.selected += delta
 	if first {
@@ -112,9 +112,7 @@ func (m *Model) handleLogKey(key string) bool {
 		m.openContent()
 	case "enter":
 		m.setFocus(focusFiles)
-		return m.selectedWorkingRow()
 	}
-	return false
 }
 
 func (m *Model) handleFilesKey(key string) {
