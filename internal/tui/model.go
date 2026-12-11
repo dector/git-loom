@@ -623,6 +623,8 @@ func (m Model) View() tea.View {
 		view.Content, view.Cursor = renderCommitDialog(m, view.Content)
 	} else if m.stashOpen {
 		view.Content, view.Cursor = renderStashDialog(m, view.Content)
+	} else if m.renderCache != nil && m.renderCache.dialog.cells != nil {
+		m.renderCache.dialog = dialogBackdrop{}
 	}
 	return view
 }

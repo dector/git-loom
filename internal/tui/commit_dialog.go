@@ -6,7 +6,6 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -191,20 +190,19 @@ func renderMessageDialog(m Model, behind, title string, width, height int, conte
 		lines = append(lines, row(text))
 	}
 	lines = append(lines, dialogBase+border("╰"+strings.Repeat("─", width-2)+"╯"))
-	dialog := strings.Join(lines, "\n")
-	canvas := lipgloss.NewCanvas(m.width, m.height)
-	canvas.Compose(lipgloss.NewCompositor(
-		lipgloss.NewLayer(behind),
-		lipgloss.NewLayer(dialog).X((m.width-width)/2).Y((m.height-height)/2).Z(1),
-	))
+	x, y := (m.width-width)/2, (m.height-height)/2
 	if cursor != nil {
-		cursor.X += (m.width-width)/2 + 3
-		cursor.Y += (m.height-height)/2 + 1
-		if m.gitRunning || cursor.Y >= (m.height-height)/2+height-1 {
+		cursor.X += x + 3
+		cursor.Y += y + 1
+		if m.gitRunning || cursor.Y >= y+height-1 {
 			cursor = nil
 		}
 	}
-	return canvas.Render(), cursor
+	var cache *dialogBackdrop
+	if m.renderCache != nil {
+		cache = &m.renderCache.dialog
+	}
+	return composeDialog(cache, sizeKey{m.width, m.height}, behind, strings.Join(lines, "\n"), x, y), cursor
 }
 
 func commitEditorRows(m Model, width int) ([]string, int, int) {

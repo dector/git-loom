@@ -98,6 +98,7 @@ type renderCache struct {
 	help      panelCache[helpPanelKey]
 	small     panelCache[sizeKey]
 	assembled panelCache[layoutKey]
+	dialog    dialogBackdrop
 	gap       string
 }
 
