@@ -456,6 +456,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cancelFiles = nil
 			}
 			if revision != m.filesRevision {
+				// Keep old files during a refresh of the same revision only.
+				// A pending working-tree load must not display a commit's files.
+				m.files = nil
+				m.filesGeneration++
 				m.fileSelected, m.fileOffset, m.collapsed = 0, 0, nil
 				m.fileRowsDirty = true
 				m.previewSelected = 0
@@ -463,7 +467,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.diffPath = ""
 			}
 			m.filesRevision, m.filesLoading, m.filesErr = revision, true, nil
-			// Keep the previous list visible until its replacement arrives.
 			m.filesRequestID++
 			// The working processor belongs to the repository snapshot, not
 			// the selection. Let its stats finish while browsing history.

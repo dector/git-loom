@@ -92,6 +92,40 @@ func TestWorkingPreviewReusesListBeforeStats(t *testing.T) {
 	}
 }
 
+func TestWorkingPreviewDoesNotShowHeadWhileStartupLoadIsPending(t *testing.T) {
+	reader := &workingTestReader{path: "working.txt"}
+	m := newWorkingTestModel(t, reader)
+	loadWorking := m.loadWorking()
+
+	// History can arrive first. Visit HEAD and return before the working
+	// list arrives, without relying on timers or command scheduling.
+	m, _ = updateWorkingTestModel(m, m.loadBatch()())
+	if !m.selectedWorkingRow() || !m.filesLoading {
+		t.Fatal("history arrival changed the startup selection or finished the working load")
+	}
+	m, loadHead := updateWorkingTestModel(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+	m, loadHeadStats := updateWorkingTestModel(m, loadHead())
+	headStats := loadHeadStats()
+	if !strings.Contains(ansi.Strip(m.View().Content), "head.txt") {
+		t.Fatal("expected HEAD file before navigating back")
+	}
+	m, _ = updateWorkingTestModel(m, tea.KeyPressMsg{Code: 'k', Text: "k"})
+	if !m.selectedWorkingRow() || !m.filesLoading {
+		t.Fatal("expected the working row to be selected and still loading")
+	}
+	if rendered := ansi.Strip(m.View().Content); strings.Contains(rendered, "head.txt") || strings.Contains(rendered, "No changes") {
+		t.Fatal("working row showed HEAD files or a clean tree while still loading")
+	}
+	m, _ = updateWorkingTestModel(m, headStats)
+	if len(m.files) != 0 || !m.filesLoading {
+		t.Fatal("late HEAD stats affected the pending working preview")
+	}
+	m, _ = updateWorkingTestModel(m, loadWorking())
+	if rendered := ansi.Strip(m.View().Content); m.filesLoading || !strings.Contains(rendered, "working.txt") || strings.Contains(rendered, "head.txt") {
+		t.Fatal("working files did not replace the pending preview")
+	}
+}
+
 func TestWorkingSnapshotRefreshAndStaging(t *testing.T) {
 	reader := &workingTestReader{path: "before.txt"}
 	m := newWorkingTestModel(t, reader)
