@@ -11,6 +11,7 @@ import (
 type diffMsg struct {
 	requestID uint64
 	text      string
+	syntax    map[int][]diffSyntaxSpan
 	err       error
 }
 

@@ -108,6 +108,7 @@ type Model struct {
 	previewSelected                  int
 	collapsed                        map[string]bool
 	diffPath, diffRevision, diffText string
+	diffSyntax                       map[int][]diffSyntaxSpan
 	diffLoading                      bool
 	diffRequested                    bool
 	diffErr                          error
@@ -377,6 +378,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case diffMsg:
 		if msg.requestID == m.diffRequestID {
 			m.diffText, m.diffErr, m.diffLoading = msg.text, msg.err, false
+			m.diffSyntax = msg.syntax
 		}
 	case filesMsg:
 		if msg.requestID == m.filesRequestID && msg.revision == m.filesRevision {
@@ -498,7 +500,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.files, m.filesErr, m.filesLoading = nil, nil, false
 		m.filesRevision = ""
 		m.diffPath = ""
-		m.diffText, m.diffErr, m.diffLoading = "", nil, false
+		m.diffText, m.diffErr, m.diffLoading, m.diffSyntax = "", nil, false, nil
 		m.diffRequestID++
 	}
 	m.prepareFileRows()
@@ -522,7 +524,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.diffRequested = false
 		m.detailOffset = 0
 		m.diffPath, m.diffRevision = path, m.filesRevision
-		m.diffText, m.diffErr, m.diffLoading = "", nil, path != "" && !m.filesLoading
+		m.diffText, m.diffErr, m.diffLoading, m.diffSyntax = "", nil, path != "" && !m.filesLoading, nil
 		m.diffRequestID++
 		if m.diffLoading {
 			commands = append(commands, m.loadDiff())
@@ -549,6 +551,9 @@ func (m Model) loadDiff() tea.Cmd {
 	processor, path, requestID := m.fileDiffs, m.diffPath, m.diffRequestID
 	return func() tea.Msg {
 		_, result := processor.process(path)
+		if result.err == nil {
+			result.syntax = highlightDiff(processor.ctx, path, result.text)
+		}
 		if processor.ctx.Err() != nil {
 			return nil
 		}

@@ -85,10 +85,11 @@ func (m Model) detailLines(width int) []detailLine {
 	var lines []detailLine
 	for index, original := range strings.Split(text, "\n") {
 		color, bold := "#87929A", false
+		spans, syntax := m.diffSyntax[index-2] // The path and blank line precede the patch.
 		if m.diffPath != "" {
 			color = "#B0B0B0"
 			switch {
-			case index == 0, strings.HasPrefix(original, "--- "), strings.HasPrefix(original, "+++ "):
+			case index == 0, !syntax && (strings.HasPrefix(original, "--- ") || strings.HasPrefix(original, "+++ ")):
 				color, bold = "#C4A7E7", true
 			case strings.HasPrefix(original, "diff --git "), strings.HasPrefix(original, "@@"):
 				color, bold = "#38BDF8", true
@@ -115,7 +116,21 @@ func (m Model) detailLines(width int) []detailLine {
 			}
 		}
 		selected := m.previewFileList() && m.previewSelected == 0
+		offset := 0
 		for i, part := range strings.Split(wrapped, "\n") {
+			if len(spans) > 0 && part != "" {
+				// Wrapping can drop whitespace between parts. Match in order
+				// against the original bytes before applying token offsets.
+				rest := original[offset:]
+				if skip := strings.Index(rest, part); skip >= 0 && strings.TrimSpace(rest[:skip]) == "" {
+					offset += skip
+					end := offset + len(part)
+					part, spans = colorDiffPart(part, color, offset, spans)
+					offset = end
+				} else {
+					spans = nil
+				}
+			}
 			lines = append(lines, detailLine{text: part, color: color, bold: bold || selected, continuation: i > 0, selected: selected})
 		}
 	}
