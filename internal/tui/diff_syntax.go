@@ -74,7 +74,7 @@ func highlightDiffSide(lexer chroma.Lexer, lines []string, indexes []int, result
 	if err != nil {
 		return
 	}
-	style := styles.Get("github-dark")
+	style := styles.Get("onedark")
 	spans := make([][]diffSyntaxSpan, len(indexes))
 	row, column := 0, 1
 	for token := iter(); token != chroma.EOF; token = iter() {
