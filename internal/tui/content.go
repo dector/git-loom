@@ -13,6 +13,7 @@ type detailLine struct {
 	bold         bool
 	continuation bool
 	selected     bool
+	diffMarker   byte // '+' or '-' for a syntax-highlighted change, including continuations.
 }
 
 // Only inputs that affect prepared lines belong here. In particular, scrolling,
@@ -86,6 +87,10 @@ func (m Model) detailLines(width int) []detailLine {
 	for index, original := range strings.Split(text, "\n") {
 		color, bold := "#87929A", false
 		spans, syntax := m.diffSyntax[index-2] // The path and blank line precede the patch.
+		var diffMarker byte
+		if syntax && (original[0] == '+' || original[0] == '-') {
+			diffMarker = original[0]
+		}
 		if m.diffPath != "" {
 			color = "#B0B0B0"
 			switch {
@@ -99,6 +104,8 @@ func (m Model) detailLines(width int) []detailLine {
 				color = "#8FD49B"
 			case strings.HasPrefix(original, "-"):
 				color = "#F08080"
+			case syntax && strings.HasPrefix(original, " "):
+				color = "#959595"
 			}
 		} else if entry.fullHash != "" && index == 0 {
 			color = "#FFC176"
@@ -131,7 +138,10 @@ func (m Model) detailLines(width int) []detailLine {
 					spans = nil
 				}
 			}
-			lines = append(lines, detailLine{text: part, color: color, bold: bold || selected, continuation: i > 0, selected: selected})
+			if i == 0 && diffMarker != 0 && len(part) > 0 && part[0] == diffMarker {
+				part = ansi.NewStyle().Bold().String() + part[:1] + ansi.NewStyle().Normal().String() + part[1:]
+			}
+			lines = append(lines, detailLine{text: part, color: color, bold: bold || selected, continuation: i > 0, selected: selected, diffMarker: diffMarker})
 		}
 	}
 	if m.diffPath == "" {

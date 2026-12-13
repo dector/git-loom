@@ -421,7 +421,12 @@ func detailPanel(width, height int, m Model) string {
 				text = muted.String() + "↪ " + restore.String() + text
 			}
 			rowBackground := background
-			if line.selected {
+			switch {
+			case line.diffMarker == '+':
+				rowBackground = lipgloss.Color("#2C4032")
+			case line.diffMarker == '-':
+				rowBackground = lipgloss.Color("#432D30")
+			case line.selected:
 				rowBackground = lipgloss.Color("#303030")
 			}
 			rows = append(rows, lipgloss.NewStyle().

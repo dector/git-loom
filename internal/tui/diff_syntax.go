@@ -83,14 +83,19 @@ func highlightDiffSide(lexer chroma.Lexer, lines []string, indexes []int, result
 		}
 		code = code[len(token.Value):]
 		color := style.Get(token.Type).Colour
-		var foreground string
+		var tokenForeground, contextForeground string
 		if color.IsSet() {
-			foreground = color.String()
+			tokenForeground = color.String()
+			contextForeground = color.Brighten(-0.15).String()
 		}
 		for value := token.Value; value != ""; {
 			part, rest, newline := strings.Cut(value, "\n")
 			end := column + len(part)
-			if part != "" && foreground != "" {
+			if part != "" && tokenForeground != "" {
+				foreground := tokenForeground
+				if lines[indexes[row]][0] == ' ' {
+					foreground = contextForeground
+				}
 				runs := spans[row]
 				if len(runs) > 0 && runs[len(runs)-1].end == column && runs[len(runs)-1].foreground == foreground {
 					runs[len(runs)-1].end = end
