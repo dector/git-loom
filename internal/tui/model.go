@@ -145,6 +145,7 @@ func New(parent context.Context, openRepo repository.Opener) (Model, error) {
 		upstreamChecking: repo.ReadUpstream != nil || repo.FetchUpstream != nil,
 		upstreamLoading:  repo.FetchUpstream != nil,
 		entries:          []logEntry{{subject: "· Uncommitted changes"}},
+		workingStats:     fileStats{pending: true},
 		filesLoading:     true,
 	}
 	m.applyWriteActions(repo.WriteActions)
