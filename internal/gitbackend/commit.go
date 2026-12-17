@@ -179,7 +179,31 @@ func (c localCommitter) ReadDraft() (string, error) {
 	return string(data), err
 }
 
+// PrepareCommitDraft saves a draft without loading history or opening the TUI.
+func PrepareCommitDraft(directory, text string, force bool) error {
+	if strings.TrimSpace(text) == "" {
+		return errors.New("commit draft is empty")
+	}
+	repo, err := git.PlainOpenWithOptions(directory, &git.PlainOpenOptions{
+		DetectDotGit: true, EnableDotGitCommonDir: true,
+	})
+	if err != nil {
+		return fmt.Errorf("find Git repository: %w", err)
+	}
+	if _, err := repo.Worktree(); err != nil {
+		return fmt.Errorf("read Git worktree: %w", err)
+	}
+	if err := (localCommitter{repo: repo}).saveDraft(text, force); err != nil {
+		return fmt.Errorf("save commit draft: %w", err)
+	}
+	return nil
+}
+
 func (c localCommitter) SaveDraft(text string) error {
+	return c.saveDraft(text, true)
+}
+
+func (c localCommitter) saveDraft(text string, replace bool) error {
 	fs, err := repositoryFilesystem(c.repo)
 	if err != nil {
 		return err
@@ -193,6 +217,21 @@ func (c localCommitter) SaveDraft(text string) error {
 	}
 	if err = fs.MkdirAll("gitloom", 0700); err != nil {
 		return err
+	}
+	if !replace {
+		// Check and create together so concurrent prep commands cannot clobber a draft.
+		file, err := fs.OpenFile(commitDraftPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if errors.Is(err, os.ErrExist) {
+			return errors.New("draft already exists; use --force to replace it")
+		}
+		if err != nil {
+			return err
+		}
+		_, writeErr := file.Write([]byte(text))
+		if err := errors.Join(writeErr, file.Close()); err != nil {
+			return errors.Join(err, fs.Remove(commitDraftPath))
+		}
+		return nil
 	}
 	// Rename a complete file so an interrupted save cannot truncate the draft.
 	file, err := fs.TempFile("gitloom", "commit-message-")

@@ -12,13 +12,16 @@ import (
 )
 
 func main() {
-	if err := run(); err != nil {
+	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
+func run(args []string) error {
+	if len(args) > 0 {
+		return runCommand(args)
+	}
 	directory, err := os.Getwd()
 	if err != nil {
 		return fmt.Errorf("read working directory: %w", err)
