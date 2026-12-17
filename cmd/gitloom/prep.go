@@ -31,6 +31,10 @@ func runCommand(args []string) error {
 		fmt.Fprintln(flags.Output(), "Usage:", prepCommitUsage)
 		flags.PrintDefaults()
 	}
+	if len(args) == 2 {
+		flags.Usage()
+		return nil
+	}
 	if err := flags.Parse(args[2:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
