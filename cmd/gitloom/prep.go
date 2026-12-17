@@ -13,8 +13,12 @@ import (
 const prepCommitUsage = "gitloom prep commit -m <message> [--force]"
 
 func runCommand(args []string) error {
-	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Println("Usage:\n  gitloom\n  " + prepCommitUsage)
+	if len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
+		fmt.Println("Usage:\n  gitloom\n  gitloom prep <command>\n  " + prepCommitUsage)
+		return nil
+	}
+	if len(args) > 0 && args[0] == "prep" && (len(args) == 1 || (len(args) == 2 && (args[1] == "--help" || args[1] == "-h"))) {
+		fmt.Println("Usage: gitloom prep <command>\n\nCommands:\n  commit    Save a commit message draft\n\nExample:\n  gitloom prep commit -m 'message'")
 		return nil
 	}
 	if len(args) < 2 || args[0] != "prep" || args[1] != "commit" {
