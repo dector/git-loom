@@ -23,6 +23,9 @@ func (r *workingTestReader) ChangedFiles(_ context.Context, revision string) ([]
 	if revision == "" {
 		r.workingLists++
 		path = r.path
+		if path == "" {
+			return nil, nil
+		}
 	}
 	return []vcp.FileChange{{Path: path, Kind: vcp.Modified}}, nil
 }
@@ -52,6 +55,15 @@ func newWorkingTestModel(t *testing.T, reader *workingTestReader) Model {
 	t.Cleanup(m.cancelView)
 	m.width, m.height = 100, 24
 	return m
+}
+
+func TestCleanWorkingPreviewOmitsLineCounts(t *testing.T) {
+	m := newWorkingTestModel(t, &workingTestReader{})
+	m, _ = updateWorkingTestModel(m, m.loadWorking()())
+	rendered := ansi.Strip(m.View().Content)
+	if !strings.Contains(rendered, "No changes") || strings.Contains(rendered, "+0") || strings.Contains(rendered, "-0") {
+		t.Fatalf("expected a clean preview without line counts:\n%s", rendered)
+	}
 }
 
 func TestWorkingPreviewReusesListBeforeStats(t *testing.T) {

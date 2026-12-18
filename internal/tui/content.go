@@ -146,7 +146,7 @@ func (m Model) detailLines(width int) []detailLine {
 	}
 	if m.diffPath == "" {
 		heading := "Files"
-		if !m.filesLoading && m.filesErr == nil {
+		if !m.filesLoading && m.filesErr == nil && len(m.files) > 0 {
 			var total fileStats
 			for _, file := range m.files {
 				total.pending = total.pending || file.stats.pending

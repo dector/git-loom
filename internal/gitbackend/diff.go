@@ -63,11 +63,14 @@ func (p filePatch) IsBinary() bool                 { return p.binary }
 func (p filePatch) FilePatches() []fdiff.FilePatch { return []fdiff.FilePatch{p} }
 func (p filePatch) Message() string                { return "" }
 
-func (r FileReader) DiffFile(ctx context.Context, revision, path string) (vcp.FileDiff, error) {
+func (r *FileReader) DiffFile(ctx context.Context, revision, path string) (vcp.FileDiff, error) {
 	if err := ctx.Err(); err != nil {
 		return vcp.FileDiff{}, err
 	}
+	// Only the go-git reads need the lock. Diff computation can run in parallel.
+	r.mu.Lock()
 	from, to, err := diffFiles(ctx, r.repo, revision, path)
+	r.mu.Unlock()
 	if err != nil {
 		return vcp.FileDiff{}, err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"sync"
 
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -15,13 +16,16 @@ import (
 
 type FileReader struct {
 	repo *git.Repository
+	mu   sync.Mutex // go-git initializes its object storage lazily.
 }
 
-func NewFileReader(repo *git.Repository) FileReader {
-	return FileReader{repo: repo}
+func NewFileReader(repo *git.Repository) *FileReader {
+	return &FileReader{repo: repo}
 }
 
-func (r FileReader) ChangedFiles(ctx context.Context, revision string) ([]vcp.FileChange, error) {
+func (r *FileReader) ChangedFiles(ctx context.Context, revision string) ([]vcp.FileChange, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	var files []vcp.FileChange
 	var err error
 	if revision == "" {

@@ -31,9 +31,8 @@ func openLocalRepo(ctx context.Context, directory string, operations vcp.GitOper
 	if err := ctx.Err(); err != nil {
 		return repository.Snapshot{}, err
 	}
-	r, err := git.PlainOpenWithOptions(directory, &git.PlainOpenOptions{
-		DetectDotGit: true, EnableDotGitCommonDir: true,
-	})
+	options := &git.PlainOpenOptions{DetectDotGit: true, EnableDotGitCommonDir: true}
+	r, err := git.PlainOpenWithOptions(directory, options)
 	if err != nil {
 		return repository.Snapshot{}, fmt.Errorf("find Git repository: %w", err)
 	}
@@ -54,10 +53,20 @@ func openLocalRepo(ctx context.Context, directory string, operations vcp.GitOper
 	if head.Type() == plumbing.SymbolicReference {
 		revision = head.Target().Short()
 	}
+	// The TUI reads history and working files concurrently. Keep their lazy
+	// go-git pack indexes separate, and don't share either with write actions.
+	historyRepo, err := git.PlainOpenWithOptions(directory, options)
+	if err != nil {
+		return repository.Snapshot{}, fmt.Errorf("open Git history: %w", err)
+	}
+	filesRepo, err := git.PlainOpenWithOptions(directory, options)
+	if err != nil {
+		return repository.Snapshot{}, fmt.Errorf("open Git files: %w", err)
+	}
 	snapshot := repository.Snapshot{
 		Directory: directory, Revision: revision,
-		History: NewHistory(r),
-		Files:   NewFileReader(r),
+		History: NewHistory(historyRepo),
+		Files:   NewFileReader(filesRepo),
 		ReadUpstream: func(ctx context.Context) repository.UpstreamResult {
 			return checkUpstream(ctx, directory, false)
 		},
