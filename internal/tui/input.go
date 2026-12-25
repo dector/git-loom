@@ -128,7 +128,11 @@ func (m *Model) handleFilesKey(key string) {
 		m.setFocus(focusLog)
 	case "insert":
 		m.toggleFileMark()
-	case "ctrl+d", "ctrl+u", "ctrl+f", "ctrl+b":
+	case "n":
+		m.selectChangedFile(1)
+	case "p":
+		m.selectChangedFile(-1)
+	case "ctrl+d", "ctrl+u", "ctrl+f", "ctrl+b", "pgdown", "pgup":
 		m.scrollDetails(key)
 	case "enter":
 		rows := m.fileRows
@@ -141,6 +145,16 @@ func (m *Model) handleFilesKey(key string) {
 			m.fileRowsDirty = true
 		} else if m.fileSelected >= 0 && m.fileSelected < len(rows) {
 			m.openContent()
+		}
+	}
+}
+
+// Use visible rows so jumps skip folders without unfolding them.
+func (m *Model) selectChangedFile(step int) {
+	for i := m.fileSelected + step; i >= 0 && i < len(m.fileRows); i += step {
+		if !m.fileRows[i].folder {
+			m.fileSelected = i
+			return
 		}
 	}
 }
@@ -205,9 +219,9 @@ func (m *Model) scrollDetails(key string) {
 		m.detailOffset += max(1, page/2)
 	case "ctrl+u":
 		m.detailOffset -= max(1, page/2)
-	case "ctrl+f":
+	case "ctrl+f", "pgdown":
 		m.detailOffset += max(1, page-2)
-	case "ctrl+b":
+	case "ctrl+b", "pgup":
 		m.detailOffset -= max(1, page-2)
 	}
 }
@@ -235,7 +249,7 @@ func panelHelp(focus panelFocus, actions helpActions) []string {
 		if actions.stash {
 			help = append(help, "Insert: mark / unmark and move down (not staging)")
 		}
-		return append(help, "Enter: open file / fold directory", "Ctrl+D/U: content half-page down/up", "Ctrl+F/B: content page down/up", "Esc: log")
+		return append(help, "n/p: next/previous changed file", "Enter: open file / fold directory", "Ctrl+D/U: content half-page down/up", "PgDn/PgUp, Ctrl+F/B: content page down/up", "Esc: log")
 	default:
 		return append(help, "Enter: open selected preview file", "Ctrl+D/U: half-page down/up", "Ctrl+F/B: page down/up", "Esc: close diff / return to source panel", "Tab: return to source panel")
 	}
